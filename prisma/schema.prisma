@@ -1,0 +1,882 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PortalType {
+  SUPERADMIN
+  ADMIN
+  COACH
+  STUDENT
+  PARENT
+}
+
+enum BatchType {
+  GROUP
+  SINGLE
+}
+
+enum SalaryMode {
+  HOUR
+  DAY
+  MONTHLY
+  PER_CLASS
+}
+
+model Tenant {
+  id                     String   @id @default(cuid())
+  name                   String
+  slug                   String   @unique
+  email                  String?
+  phone                  String?
+  address                String?
+  city                   String?
+  state                  String?
+  country                String?
+  logo                   String?
+  timezone               String   @default("UTC")
+  currency               String   @default("USD")
+  subscription_plan      String   @default("PRO")
+  max_users              Int      @default(500)
+  payment_gateway_config Json?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  users                  User[]
+  roles                  Role[]
+  user_roles             UserRole[]
+  sidebar_items          SidebarMenuItem[]
+  venues                 Venue[]
+  courses                Course[]
+  syllabi                Syllabus[]
+  batches                Batch[]
+  batch_coaches          BatchCoach[]
+  students               Student[]
+  coaches                Coach[]
+  parents                Parent[]
+  parent_students        ParentStudent[]
+  registrations          RegistrationRequest[]
+  enrollments            BatchEnrollment[]
+  class_schedules        ClassSchedule[]
+  attendances            Attendance[]
+  student_leaves         StudentLeave[]
+  fee_transactions       FeeTransaction[]
+  coach_payments         CoachPayment[]
+  daily_statements       DailyStatement[]
+  meetings               VisionLoopMeeting[]
+  chat_threads           ChatThread[]
+  chat_participants      ChatParticipant[]
+  chat_messages          ChatMessage[]
+  notifications          Notification[]
+  notification_recipients NotificationRecipient[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model User {
+  id            String   @id @default(cuid())
+  tenant_id     String?
+  email         String
+  password_hash String
+  full_name     String
+  phone         String?
+  avatar        String?
+  is_superadmin Boolean  @default(false)
+  last_login_at DateTime?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant         Tenant?         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user_roles     UserRole[]
+  student        Student?
+  coach          Coach?
+  parent         Parent?
+  hosted_meetings VisionLoopMeeting[]
+  chat_participations ChatParticipant[]
+  sent_messages  ChatMessage[]
+  sent_notifications Notification[]
+  received_notifications NotificationRecipient[]
+
+  @@unique([tenant_id, email])
+  @@index([email])
+  @@index([tenant_id, status])
+}
+
+model Permission {
+  id           String  @id @default(cuid())
+  module_code  String
+  module_name  String
+  portal_scope String
+  action       String
+  code         String  @unique
+  description  String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  role_permissions RolePermission[]
+
+  @@index([portal_scope, module_code])
+}
+
+model Role {
+  id          String     @id @default(cuid())
+  tenant_id   String?
+  name        String
+  slug        String
+  portal_type PortalType
+  is_system   Boolean    @default(false)
+  description String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant           Tenant?          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  role_permissions RolePermission[]
+  user_roles       UserRole[]
+
+  @@unique([tenant_id, slug])
+  @@index([tenant_id, portal_type])
+}
+
+model RolePermission {
+  id            String @id @default(cuid())
+  role_id       String
+  permission_id String
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  role       Role       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@unique([role_id, permission_id])
+}
+
+model UserRole {
+  id        String  @id @default(cuid())
+  user_id   String
+  role_id   String
+  tenant_id String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  user   User    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role   Role    @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  tenant Tenant? @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, role_id])
+  @@index([tenant_id, user_id])
+}
+
+model SidebarMenuItem {
+  id              String     @id @default(cuid())
+  tenant_id       String?
+  portal_type     PortalType
+  parent_id       String?
+  title           String
+  route_path      String?
+  icon            String?
+  permission_code String?
+  sort_order      Int        @default(0)
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant   Tenant?           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  parent   SidebarMenuItem?  @relation("SidebarHierarchy", fields: [parent_id], references: [id], onDelete: Cascade)
+  children SidebarMenuItem[] @relation("SidebarHierarchy")
+
+  @@index([tenant_id, portal_type, sort_order])
+}
+
+model Venue {
+  id         String   @id @default(cuid())
+  tenant_id  String
+  venue_name String
+  venue_type String
+  address    String?
+  city       String?
+  state      String?
+  country    String?
+  capacity   Int?
+  contact_no String?
+  facilities String[] @default([])
+  image      String?
+  notes      String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant          Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batches         Batch[]
+  class_schedules ClassSchedule[]
+
+  @@index([tenant_id, status])
+}
+
+model Course {
+  id          String  @id @default(cuid())
+  tenant_id   String
+  course_name String
+  category    String
+  image       String?
+  description String?
+  price       Decimal @db.Decimal(12, 2) @default(0)
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant          Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  syllabi         Syllabus[]
+  batches         Batch[]
+  registrations   RegistrationRequest[]
+  class_schedules ClassSchedule[]
+  student_leaves  StudentLeave[]
+  chat_threads    ChatThread[]
+  notifications   Notification[]
+
+  @@index([tenant_id, status])
+  @@index([tenant_id, category])
+}
+
+model Syllabus {
+  id               String  @id @default(cuid())
+  tenant_id        String
+  course_id        String
+  title            String
+  description      String?
+  order_index      Int     @default(1)
+  duration_minutes Int     @default(60)
+  objectives       String?
+  materials        String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant          Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  course          Course          @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  class_schedules ClassSchedule[]
+
+  @@index([tenant_id, course_id, order_index])
+}
+
+model Batch {
+  id                       String    @id @default(cuid())
+  tenant_id                String
+  course_id                String
+  venue_id                 String?
+  parent_template_batch_id String?
+
+  // Section 1: General
+  batch_name  String
+  batch_type  BatchType @default(GROUP)
+  skill_level String?
+  age_group   String?
+  visibility  String    @default("PUBLIC")
+  strength    Int       @default(10)
+  description String?
+  batch_image String?
+
+  // Section 2: Class Schedule
+  start_date    DateTime?
+  end_date      DateTime?
+  class_count   Int       @default(0)
+  duration      Int       @default(60)
+  class_pattern String[]  @default([])
+  pattern_times Json?
+
+  // Section 5: Fee Setup
+  overall_price           Decimal  @db.Decimal(12, 2) @default(0)
+  offer_price             Decimal? @db.Decimal(12, 2)
+  fee_plans               Json?
+  allowed_payment_methods String[] @default(["cash"])
+  payment_gateways        Json?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant            Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  course            Course                @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  venue             Venue?                @relation(fields: [venue_id], references: [id], onDelete: SetNull)
+  template_batch    Batch?                @relation("SingleBatchTemplates", fields: [parent_template_batch_id], references: [id], onDelete: SetNull)
+  derived_batches   Batch[]               @relation("SingleBatchTemplates")
+  batch_coaches     BatchCoach[]
+  enrollments       BatchEnrollment[]
+  preferred_regs    RegistrationRequest[] @relation("PreferredBatch")
+  assigned_regs     RegistrationRequest[] @relation("AssignedBatch")
+  class_schedules   ClassSchedule[]
+  attendances       Attendance[]
+  student_leaves    StudentLeave[]
+  fee_transactions  FeeTransaction[]
+  coach_payments    CoachPayment[]
+  meetings          VisionLoopMeeting[]
+  chat_threads      ChatThread[]
+  notifications     Notification[]
+
+  @@index([tenant_id, course_id, status])
+  @@index([tenant_id, batch_type])
+}
+
+model BatchCoach {
+  id          String   @id @default(cuid())
+  tenant_id   String
+  batch_id    String
+  coach_id    String
+  is_primary  Boolean  @default(false)
+  custom_rate Decimal? @db.Decimal(12, 2)
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batch  Batch  @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  coach  Coach  @relation(fields: [coach_id], references: [id], onDelete: Cascade)
+
+  @@unique([batch_id, coach_id])
+  @@index([tenant_id, coach_id])
+}
+
+model Student {
+  id                String    @id @default(cuid())
+  tenant_id         String
+  user_id           String    @unique
+  std_name          String
+  std_photo         String?
+  dob               DateTime?
+  gender            String?
+  email             String
+  contact_no        String
+  address           String?
+  city              String?
+  state             String?
+  country           String?
+  emergency_contact String?
+  medical_notes     String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant            Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user              User                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  parent_links      ParentStudent[]
+  registrations     RegistrationRequest[]
+  enrollments       BatchEnrollment[]
+  attendances       Attendance[]
+  leaves            StudentLeave[]
+  fee_transactions  FeeTransaction[]
+
+  @@unique([tenant_id, email])
+  @@index([tenant_id, status])
+}
+
+model Coach {
+  id              String     @id @default(cuid())
+  tenant_id       String
+  user_id         String     @unique
+  coach_name      String
+  coach_photo     String?
+  dob             DateTime?
+  gender          String?
+  email           String
+  contact_no      String
+  address         String?
+  city            String?
+  category        String[]   @default([])
+  certifications  String[]   @default([])
+  languages       String[]   @default([])
+  specialisations String[]   @default([])
+  salary_mode     SalaryMode @default(PER_CLASS)
+  salary_amount   Decimal    @db.Decimal(12, 2) @default(0)
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant          Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  batch_coaches   BatchCoach[]
+  class_schedules ClassSchedule[]
+  payments        CoachPayment[]
+
+  @@unique([tenant_id, email])
+  @@index([tenant_id, status])
+}
+
+model Parent {
+  id         String    @id @default(cuid())
+  tenant_id  String
+  user_id    String    @unique
+  name       String
+  dob        DateTime?
+  photo      String?
+  gender     String?
+  email      String
+  contact_no String
+  address    String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant         Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  children_links ParentStudent[]
+
+  @@unique([tenant_id, email])
+  @@index([tenant_id, status])
+}
+
+model ParentStudent {
+  id           String @id @default(cuid())
+  tenant_id    String
+  parent_id    String
+  student_id   String
+  relationship String @default("Parent")
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant  Tenant  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  parent  Parent  @relation(fields: [parent_id], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([parent_id, student_id])
+  @@index([tenant_id, parent_id])
+}
+
+model RegistrationRequest {
+  id                      String    @id @default(cuid())
+  tenant_id               String
+  student_id              String
+  course_id               String
+  preferred_batch_id      String?
+  assigned_batch_id       String?
+  preferred_batch_type    BatchType @default(GROUP)
+  selected_plan           String    @default("single")
+  selected_payment_method String    @default("cash")
+  quoted_amount           Decimal   @db.Decimal(12, 2) @default(0)
+  notes                   String?
+  approval_status         String    @default("PENDING")
+  reviewed_by             String?
+  reviewed_at             DateTime?
+  rejection_reason        String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant          Tenant  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  student         Student @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  course          Course  @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  preferred_batch Batch?  @relation("PreferredBatch", fields: [preferred_batch_id], references: [id], onDelete: SetNull)
+  assigned_batch  Batch?  @relation("AssignedBatch", fields: [assigned_batch_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, approval_status])
+}
+
+model BatchEnrollment {
+  id                String   @id @default(cuid())
+  tenant_id         String
+  batch_id          String
+  student_id        String
+  registration_id   String?
+  fee_plan          String   @default("single")
+  total_amount      Decimal  @db.Decimal(12, 2) @default(0)
+  offer_amount      Decimal  @db.Decimal(12, 2) @default(0)
+  net_amount        Decimal  @db.Decimal(12, 2) @default(0)
+  paid_amount       Decimal  @db.Decimal(12, 2) @default(0)
+  enrolled_at       DateTime @default(now())
+  enrollment_status String   @default("ACTIVE")
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant           Tenant           @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batch            Batch            @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  student          Student          @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  fee_transactions FeeTransaction[]
+
+  @@unique([batch_id, student_id])
+  @@index([tenant_id, student_id])
+}
+
+model ClassSchedule {
+  id             String    @id @default(cuid())
+  tenant_id      String
+  batch_id       String
+  course_id      String
+  syllabus_id    String?
+  coach_id       String?
+  venue_id       String?
+  title          String
+  schedule_date  DateTime
+  start_time     String
+  end_time       String
+  duration       Int       @default(60)
+  session_status String    @default("PENDING")
+  completed_at   DateTime?
+  notes          String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant         Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batch          Batch          @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  course         Course         @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  syllabus       Syllabus?      @relation(fields: [syllabus_id], references: [id], onDelete: SetNull)
+  coach          Coach?         @relation(fields: [coach_id], references: [id], onDelete: SetNull)
+  venue          Venue?         @relation(fields: [venue_id], references: [id], onDelete: SetNull)
+  attendances    Attendance[]
+  coach_payments CoachPayment[]
+
+  @@index([tenant_id, batch_id, schedule_date])
+  @@index([tenant_id, coach_id, schedule_date])
+}
+
+model Attendance {
+  id                String   @id @default(cuid())
+  tenant_id         String
+  class_schedule_id String
+  batch_id          String
+  student_id        String
+  attendance_status String   @default("PRESENT")
+  remarks           String?
+  marked_by         String?
+  marked_at         DateTime @default(now())
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant         Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  class_schedule ClassSchedule @relation(fields: [class_schedule_id], references: [id], onDelete: Cascade)
+  batch          Batch         @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  student        Student       @relation(fields: [student_id], references: [id], onDelete: Cascade)
+
+  @@unique([class_schedule_id, student_id])
+  @@index([tenant_id, batch_id, student_id])
+}
+
+model StudentLeave {
+  id            String    @id @default(cuid())
+  tenant_id     String
+  student_id    String
+  course_id     String?
+  batch_id      String?
+  from_date     DateTime
+  to_date       DateTime
+  reason        String
+  leave_status  String    @default("PENDING")
+  reviewed_by   String?
+  reviewed_at   DateTime?
+  admin_remarks String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant  Tenant   @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  student Student  @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  course  Course?  @relation(fields: [course_id], references: [id], onDelete: SetNull)
+  batch   Batch?   @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, leave_status])
+  @@index([tenant_id, student_id])
+}
+
+model FeeTransaction {
+  id                String   @id @default(cuid())
+  tenant_id         String
+  student_id        String
+  batch_id          String
+  enrollment_id     String
+  transaction_type  String   @default("PAYMENT")
+  amount            Decimal  @db.Decimal(12, 2)
+  fee_plan          String?
+  payment_method    String   @default("cash")
+  gateway           String?
+  gateway_reference String?
+  receipt_no        String
+  payment_date      DateTime @default(now())
+  refund_reason     String?
+  notes             String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant     Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  student    Student         @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  batch      Batch           @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  enrollment BatchEnrollment @relation(fields: [enrollment_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id, payment_date])
+  @@index([tenant_id, student_id, batch_id])
+}
+
+model CoachPayment {
+  id                   String    @id @default(cuid())
+  tenant_id            String
+  coach_id             String
+  batch_id             String?
+  class_schedule_id    String?
+  payment_period_start DateTime?
+  payment_period_end   DateTime?
+  classes_count        Int       @default(1)
+  amount               Decimal   @db.Decimal(12, 2)
+  paid_amount          Decimal   @db.Decimal(12, 2) @default(0)
+  payment_status       String    @default("PENDING")
+  paid_at              DateTime?
+  payment_method       String?
+  reference_no         String?
+  notes                String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant         Tenant         @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  coach          Coach          @relation(fields: [coach_id], references: [id], onDelete: Cascade)
+  batch          Batch?         @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  class_schedule ClassSchedule? @relation(fields: [class_schedule_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, coach_id, payment_status])
+}
+
+model DailyStatement {
+  id             String   @id @default(cuid())
+  tenant_id      String
+  entry_date     DateTime @default(now())
+  entry_type     String
+  category       String
+  title          String
+  amount         Decimal  @db.Decimal(12, 2)
+  payment_method String   @default("cash")
+  reference_id   String?
+  notes          String?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id, entry_date, entry_type])
+}
+
+model VisionLoopMeeting {
+  id              String    @id @default(cuid())
+  tenant_id       String
+  batch_id        String
+  host_user_id    String
+  title           String
+  description     String?
+  room_code       String    @unique
+  scheduled_start DateTime
+  scheduled_end   DateTime?
+  allow_parents   Boolean   @default(false)
+  meeting_status  String    @default("SCHEDULED")
+  provider        String    @default("WEBRTC_JITSI")
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant    Tenant @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batch     Batch  @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  host_user User   @relation(fields: [host_user_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id, batch_id, scheduled_start])
+}
+
+model ChatThread {
+  id              String   @id @default(cuid())
+  tenant_id       String
+  title           String?
+  category        String?
+  is_categorized  Boolean  @default(false)
+  course_id       String?
+  batch_id        String?
+  last_message_at DateTime @default(now())
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant       Tenant            @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  course       Course?           @relation(fields: [course_id], references: [id], onDelete: SetNull)
+  batch        Batch?            @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  participants ChatParticipant[]
+  messages     ChatMessage[]
+
+  @@index([tenant_id, is_categorized, last_message_at])
+}
+
+model ChatParticipant {
+  id           String    @id @default(cuid())
+  tenant_id    String
+  thread_id    String
+  user_id      String
+  last_read_at DateTime?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  thread ChatThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([thread_id, user_id])
+  @@index([tenant_id, user_id])
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  tenant_id      String
+  thread_id      String
+  sender_id      String
+  message        String
+  attachment_url String?
+  sent_at        DateTime @default(now())
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant Tenant     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  thread ChatThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)
+  sender User       @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+
+  @@index([tenant_id, thread_id, sent_at])
+}
+
+model Notification {
+  id           String   @id @default(cuid())
+  tenant_id    String
+  sender_id    String
+  title        String
+  message      String
+  target_scope String
+  target_roles String[] @default([])
+  course_id    String?
+  batch_id     String?
+  priority     String   @default("NORMAL")
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant     Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  sender     User                    @relation(fields: [sender_id], references: [id], onDelete: Cascade)
+  course     Course?                 @relation(fields: [course_id], references: [id], onDelete: SetNull)
+  batch      Batch?                  @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  recipients NotificationRecipient[]
+
+  @@index([tenant_id, created_at])
+}
+
+model NotificationRecipient {
+  id              String    @id @default(cuid())
+  tenant_id       String
+  notification_id String
+  user_id         String
+  is_read         Boolean   @default(false)
+  read_at         DateTime?
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  tenant       Tenant       @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notification_id], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([notification_id, user_id])
+  @@index([tenant_id, user_id, is_read])
+}
