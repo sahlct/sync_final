@@ -122,6 +122,7 @@ export interface AuthSessionState {
     portal_type: PortalType;
   }>;
   sidebar: SidebarNodeDTO[];
+  cloudinaryCloudName?: string;
 }
 
 interface AuthContextValue {

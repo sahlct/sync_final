@@ -93,7 +93,12 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
       }}
       className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-xs"
     >
-      <ImageUploadField label="Profile Photo" value={avatar} onChange={setAvatar} />
+      <ImageUploadField
+        label="Profile Photo"
+        value={avatar}
+        folder="avatars"
+        onChange={setAvatar}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">

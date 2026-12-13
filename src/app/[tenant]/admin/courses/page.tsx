@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { formatMoney } from "@/lib/timezone";
 
 interface CourseRecord {
@@ -157,10 +158,11 @@ export default function CoursesPage() {
       render: (row) => (
         <div className="flex items-center gap-3">
           {row.image ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={row.image}
               alt={row.course_name}
+              width={96}
+              height={96}
               className="h-10 w-10 rounded-xl object-cover"
             />
           ) : (
@@ -326,6 +328,7 @@ export default function CoursesPage() {
           <ImageUploadField
             label="Course Image"
             value={form.image}
+            folder="courses"
             onChange={(url) => setForm((f) => ({ ...f, image: url }))}
           />
           <div className="grid gap-4 sm:grid-cols-2">

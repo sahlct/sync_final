@@ -595,6 +595,7 @@ export default function BatchesPage() {
               <ImageUploadField
                 label="Batch Image"
                 value={form.batch_image}
+                folder="batches"
                 onChange={(url) => setForm((f) => ({ ...f, batch_image: url }))}
               />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

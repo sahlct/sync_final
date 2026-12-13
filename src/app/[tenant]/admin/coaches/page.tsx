@@ -12,6 +12,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { TagInput } from "@/components/ui/TagInput";
 import { formatMoney } from "@/lib/timezone";
 
@@ -130,10 +131,11 @@ export default function CoachesPage() {
       render: (r) => (
         <div className="flex items-center gap-3">
           {r.coach_photo ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={r.coach_photo}
               alt={r.coach_name}
+              width={80}
+              height={80}
               className="h-9 w-9 rounded-xl object-cover"
             />
           ) : (
@@ -293,6 +295,7 @@ export default function CoachesPage() {
           <ImageUploadField
             label="Coach Photo"
             value={form.coach_photo}
+            folder="coaches"
             onChange={(url) => setForm((f) => ({ ...f, coach_photo: url }))}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

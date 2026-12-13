@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { COMMON_CURRENCIES, COMMON_TIMEZONES, formatTenantDateOnly } from "@/lib/timezone";
 
 interface CompanyRecord {
@@ -192,10 +193,11 @@ export default function CompaniesManagementPage() {
       render: (row) => (
         <div className="flex items-center gap-3">
           {row.logo ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={row.logo}
               alt={row.name}
+              width={80}
+              height={80}
               className="h-9 w-9 rounded-xl object-cover"
             />
           ) : (
@@ -362,6 +364,7 @@ export default function CompaniesManagementPage() {
           <ImageUploadField
             label="Company Logo"
             value={form.logo}
+            folder="logos"
             onChange={(url) => setForm((f) => ({ ...f, logo: url }))}
           />
 

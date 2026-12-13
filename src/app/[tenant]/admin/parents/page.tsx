@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 
 interface ParentRow {
   id: string;
@@ -122,10 +123,11 @@ export default function ParentsPage() {
       render: (r) => (
         <div className="flex items-center gap-3">
           {r.photo ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={r.photo}
               alt={r.name}
+              width={80}
+              height={80}
               className="h-9 w-9 rounded-xl object-cover"
             />
           ) : (
@@ -275,6 +277,7 @@ export default function ParentsPage() {
           <ImageUploadField
             label="Parent Photo"
             value={form.photo}
+            folder="parents"
             onChange={(url) => setForm((f) => ({ ...f, photo: url }))}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

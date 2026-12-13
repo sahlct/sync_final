@@ -15,6 +15,7 @@ import {
   Shield,
 } from "lucide-react";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { apiRequest } from "@/lib/api-client";
 import type { PortalType } from "@prisma/client";
@@ -28,6 +29,7 @@ interface PublicTenantInfo {
   currency: string;
   city: string | null;
   country: string | null;
+  cloudinaryCloudName?: string;
 }
 
 interface RoleOption {
@@ -230,10 +232,12 @@ export default function TenantLoginPage() {
           <>
             <div className="mb-6 flex flex-col items-center text-center">
               {tenantInfo.logo ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
+                <CloudImage
                   src={tenantInfo.logo}
                   alt={tenantInfo.name}
+                  width={128}
+                  height={128}
+                  cloudNameOverride={tenantInfo.cloudinaryCloudName}
                   className="h-14 w-14 rounded-2xl object-cover shadow-md"
                 />
               ) : (

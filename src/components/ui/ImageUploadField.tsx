@@ -3,17 +3,20 @@
 import { useState } from "react";
 import { Upload, X, Loader2, ImageIcon } from "lucide-react";
 import { useToast } from "@/components/providers/AppProviders";
+import { CloudImage } from "@/components/ui/CloudImage";
 
 interface ImageUploadFieldProps {
   label: string;
   value: string;
-  onChange: (url: string) => void;
+  onChange: (storedName: string) => void;
+  folder?: string;
 }
 
 export function ImageUploadField({
   label,
   value,
   onChange,
+  folder = "uploads",
 }: ImageUploadFieldProps) {
   const { toast } = useToast();
   const [uploading, setUploading] = useState(false);
@@ -25,6 +28,7 @@ export function ImageUploadField({
     try {
       const fd = new FormData();
       fd.append("file", file);
+      fd.append("folder", folder);
       const res = await fetch("/api/upload", {
         method: "POST",
         body: fd,
@@ -34,8 +38,9 @@ export function ImageUploadField({
       if (!res.ok || !json.success) {
         throw new Error(json.message || "Upload failed");
       }
-      onChange(json.data.url);
-      toast({ title: "Image uploaded", variant: "success" });
+      // Save ONLY Cloudinary's stored file name (public_id) into DB field
+      onChange(json.data.stored_name || json.data.public_id);
+      toast({ title: "Uploaded to Cloudinary", variant: "success" });
     } catch (err) {
       toast({
         title: "Upload failed",
@@ -44,6 +49,7 @@ export function ImageUploadField({
       });
     } finally {
       setUploading(false);
+      e.target.value = "";
     }
   }
 
@@ -56,10 +62,11 @@ export function ImageUploadField({
         <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted">
           {value ? (
             <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <CloudImage
                 src={value}
                 alt={label}
+                width={160}
+                height={160}
                 className="h-full w-full object-cover"
               />
               <button
@@ -81,7 +88,7 @@ export function ImageUploadField({
             ) : (
               <Upload className="h-3.5 w-3.5" />
             )}
-            {uploading ? "Uploading..." : "Upload Image"}
+            {uploading ? "Uploading..." : "Upload to Cloudinary"}
             <input
               type="file"
               accept="image/*"
@@ -94,8 +101,8 @@ export function ImageUploadField({
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="Or paste image URL..."
-            className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none"
+            placeholder="Cloudinary stored file name (public_id) or URL..."
+            className="h-8 w-full rounded-lg border border-border bg-background px-2.5 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none"
           />
         </div>
       </div>

@@ -29,6 +29,10 @@ export async function GET(req: Request) {
       profileIds: ctx.profileIds,
       availableRoles: allUserRoles.map((ur) => ur.role),
       sidebar,
+      cloudinaryCloudName:
+        process.env.CLOUDINARY_CLOUD_NAME ||
+        process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
+        "",
     });
   } catch (err) {
     return handleApiError(err);

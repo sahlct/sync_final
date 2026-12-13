@@ -280,6 +280,7 @@ export default function VenuesPage() {
           <ImageUploadField
             label="Venue Photo"
             value={form.image}
+            folder="venues"
             onChange={(url) => setForm((f) => ({ ...f, image: url }))}
           />
           <div className="grid gap-4 sm:grid-cols-2">

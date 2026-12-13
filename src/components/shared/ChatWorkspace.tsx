@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MessageSquarePlus, Send } from "lucide-react";
+import { Loader2, MessageSquarePlus, Paperclip, Send, X } from "lucide-react";
 import { apiRequest, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { FormModal } from "@/components/ui/FormModal";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { formatTenantDateTime } from "@/lib/timezone";
 
 interface ChatThreadRow {
@@ -32,6 +33,7 @@ interface ChatThreadRow {
 interface ChatMessageItem {
   id: string;
   message: string;
+  attachment_url?: string | null;
   sent_at: string;
   sender: { id: string; full_name: string; avatar: string | null };
 }
@@ -53,6 +55,8 @@ export function ChatWorkspace() {
   const [tab, setTab] = useState<"all" | "categorized" | "uncategorized">("all");
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [draftMsg, setDraftMsg] = useState("");
+  const [attachmentName, setAttachmentName] = useState("");
+  const [uploadingAttach, setUploadingAttach] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [newForm, setNewForm] = useState({
     title: "",
@@ -119,16 +123,51 @@ export function ChatWorkspace() {
     mutationFn: () =>
       apiRequest(`/api/tenant/${tenant}/chat/${activeThreadId}/messages`, {
         method: "POST",
-        body: JSON.stringify({ message: draftMsg }),
+        body: JSON.stringify({
+          message: draftMsg.trim() || "Attachment",
+          attachment_url: attachmentName || null,
+        }),
       }),
     onSuccess: async () => {
       setDraftMsg("");
+      setAttachmentName("");
       await queryClient.invalidateQueries({
         queryKey: ["chat", tenant, "messages", activeThreadId],
       });
       await queryClient.invalidateQueries({ queryKey: ["chat", tenant, "threads"] });
     },
   });
+
+  async function handleAttachFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAttach(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", "chat");
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: fd,
+        credentials: "include",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || "Upload failed");
+      }
+      setAttachmentName(json.data.stored_name || json.data.public_id);
+      toast({ title: "Attachment uploaded to Cloudinary", variant: "success" });
+    } catch (err) {
+      toast({
+        title: "Upload failed",
+        description: err instanceof Error ? err.message : "Could not upload file",
+        variant: "error",
+      });
+    } finally {
+      setUploadingAttach(false);
+      e.target.value = "";
+    }
+  }
 
   const threads = threadsRes?.data ?? [];
   const activeMessages = messagesRes?.data?.messages ?? [];
@@ -273,6 +312,17 @@ export function ChatWorkspace() {
                             {m.sender.full_name}
                           </p>
                         )}
+                        {m.attachment_url && (
+                          <div className="mb-2 overflow-hidden rounded-xl">
+                            <CloudImage
+                              src={m.attachment_url}
+                              alt="Chat attachment"
+                              width={400}
+                              height={300}
+                              className="max-h-48 w-auto rounded-xl object-cover"
+                            />
+                          </div>
+                        )}
                         <p className="whitespace-pre-wrap">{m.message}</p>
                       </div>
                       <span className="mt-1 text-[10px] text-muted-foreground">
@@ -283,13 +333,42 @@ export function ChatWorkspace() {
                 })}
               </div>
 
+              {attachmentName && (
+                <div className="flex items-center justify-between border-t border-border bg-muted/40 px-4 py-1.5 text-xs">
+                  <span className="truncate font-mono text-muted-foreground">
+                    Attached: {attachmentName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentName("")}
+                    className="text-rose-500 hover:text-rose-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (draftMsg.trim()) sendMsgMutation.mutate();
+                  if (draftMsg.trim() || attachmentName) sendMsgMutation.mutate();
                 }}
                 className="flex gap-2 border-t border-border p-3"
               >
+                <label className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground">
+                  {uploadingAttach ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Paperclip className="h-4 w-4" />
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAttachFile}
+                    disabled={uploadingAttach}
+                    className="hidden"
+                  />
+                </label>
                 <input
                   value={draftMsg}
                   onChange={(e) => setDraftMsg(e.target.value)}

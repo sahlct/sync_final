@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { cn, apiRequest } from "@/lib/api-client";
 import type { SidebarNodeDTO } from "@/lib/rbac";
 
@@ -384,10 +385,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
         >
           <div className="flex min-w-0 items-center gap-3">
             {session?.tenant?.logo ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
+              <CloudImage
                 src={session.tenant.logo}
                 alt={session.tenant.name}
+                width={72}
+                height={72}
                 className="h-9 w-9 shrink-0 rounded-xl object-cover"
               />
             ) : (
@@ -533,10 +535,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-2.5 py-1.5 transition hover:bg-muted"
               >
                 {session.user.avatar ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
+                  <CloudImage
                     src={session.user.avatar}
                     alt={session.user.full_name}
+                    width={64}
+                    height={64}
                     className="h-7 w-7 rounded-lg object-cover"
                   />
                 ) : (

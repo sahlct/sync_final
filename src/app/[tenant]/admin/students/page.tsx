@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 
 interface StudentRow {
   id: string;
@@ -118,10 +119,11 @@ export default function StudentsPage() {
       render: (r) => (
         <div className="flex items-center gap-3">
           {r.std_photo ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={r.std_photo}
               alt={r.std_name}
+              width={80}
+              height={80}
               className="h-9 w-9 rounded-xl object-cover"
             />
           ) : (
@@ -295,6 +297,7 @@ export default function StudentsPage() {
           <ImageUploadField
             label="Student Photo"
             value={form.std_photo}
+            folder="students"
             onChange={(url) => setForm((f) => ({ ...f, std_photo: url }))}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -27,7 +27,13 @@ export async function GET(
       return fail("Organization not found or inactive", 404);
     }
 
-    return ok(tenant);
+    return ok({
+      ...tenant,
+      cloudinaryCloudName:
+        process.env.CLOUDINARY_CLOUD_NAME ||
+        process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME ||
+        "",
+    });
   } catch (err) {
     return handleApiError(err);
   }

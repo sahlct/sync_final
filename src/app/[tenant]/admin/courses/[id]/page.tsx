@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { formatMoney } from "@/lib/timezone";
 
 interface SyllabusItem {
@@ -158,10 +159,11 @@ export default function CourseDetailPage() {
       <div className="rounded-2xl border border-border bg-card p-5 shadow-xs">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           {course.image && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+            <CloudImage
               src={course.image}
               alt={course.course_name}
+              width={200}
+              height={200}
               className="h-24 w-24 rounded-2xl object-cover"
             />
           )}
