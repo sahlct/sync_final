@@ -10,6 +10,10 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatTenantDateOnly } from "@/lib/timezone";
 
 interface LeaveRow {
@@ -167,53 +171,49 @@ export default function StudentMyLeavesPage() {
         submitLabel="Submit Leave"
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Batch</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Batch</Label>
+            <AppSelect
               value={form.batch_id}
-              onChange={(e) => setForm((f) => ({ ...f, batch_id: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">All Batches</option>
-              {(dashRes?.enrollments ?? []).map((en) => (
-                <option key={en.batch.id} value={en.batch.id}>
-                  {en.batch.batch_name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm((f) => ({ ...f, batch_id: val }))}
+              options={[
+                { value: "", label: "All Batches" },
+                ...(dashRes?.enrollments ?? []).map((en) => ({
+                  value: en.batch.id,
+                  label: en.batch.batch_name,
+                })),
+              ]}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">From Date *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>From Date *</Label>
+              <Input
                 type="date"
                 required
                 value={form.from_date}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, from_date: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">To Date *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>To Date *</Label>
+              <Input
                 type="date"
                 required
                 value={form.to_date}
                 onChange={(e) => setForm((f) => ({ ...f, to_date: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Reason *</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Reason *</Label>
+            <Textarea
               required
               rows={3}
               value={form.reason}
               onChange={(e) => setForm((f) => ({ ...f, reason: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </div>
         </div>

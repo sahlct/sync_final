@@ -10,6 +10,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney } from "@/lib/timezone";
 
 interface RegistrationRow {
@@ -188,19 +191,20 @@ export default function RegistrationsPage() {
           setPage(1);
         }}
         filters={
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onValueChange={(val) => {
+              setStatusFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-          >
-            <option value="">All Requests</option>
-            <option value="PENDING">Pending</option>
-            <option value="APPROVED">Approved</option>
-            <option value="REJECTED">Rejected</option>
-          </select>
+            options={[
+              { value: "", label: "All Requests" },
+              { value: "PENDING", label: "Pending" },
+              { value: "APPROVED", label: "Approved" },
+              { value: "REJECTED", label: "Rejected" },
+            ]}
+            className="w-40"
+          />
         }
         page={page}
         limit={limit}
@@ -231,32 +235,29 @@ export default function RegistrationsPage() {
         isSubmitting={reviewMutation.isPending}
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Assign to Batch *</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label>Assign to Batch *</Label>
+            <AppSelect
               value={assignedBatchId}
-              onChange={(e) => setAssignedBatchId(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Batch</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name} ({b.batch_type})
-                </option>
-              ))}
-            </select>
+              onValueChange={setAssignedBatchId}
+              options={[
+                { value: "", label: "Select Batch" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: `${b.batch_name} (${b.batch_type})`,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">
+          <div className="space-y-1.5">
+            <Label>
               Net Agreed Fee Amount ({currency})
-            </label>
-            <input
+            </Label>
+            <Input
               type="number"
               step="0.01"
               value={customAmount}
               onChange={(e) => setCustomAmount(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
         </div>

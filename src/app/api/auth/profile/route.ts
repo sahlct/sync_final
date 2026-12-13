@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateProfileSchema = z.object({
   full_name: z.string().min(2, "Name is required").optional(),
@@ -44,7 +48,7 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   try {
     const ctx = await requireAuth(req);
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateProfileSchema.safeParse(body);
     if (!parsed.success) {
       return fail("Invalid profile payload", 422, parsed.error.flatten());
@@ -71,13 +75,27 @@ export async function PUT(req: Request) {
       nextPasswordHash = await hashPassword(data.new_password);
     }
 
+    const uploadedAvatar = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant?.slug,
+          folder: folderHint || "profiles",
+        })
+      : undefined;
+    const resolvedAvatar =
+      uploadedAvatar !== undefined
+        ? uploadedAvatar
+        : data.avatar !== undefined
+          ? data.avatar || null
+          : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
       const u = await tx.user.update({
         where: { id: ctx.user.id },
         data: {
           ...(data.full_name ? { full_name: data.full_name } : {}),
           ...(data.phone !== undefined ? { phone: data.phone } : {}),
-          ...(data.avatar !== undefined ? { avatar: data.avatar } : {}),
+          ...(resolvedAvatar !== undefined ? { avatar: resolvedAvatar } : {}),
           ...(nextPasswordHash ? { password_hash: nextPasswordHash } : {}),
           updated_by: ctx.user.id,
         },
@@ -97,7 +115,7 @@ export async function PUT(req: Request) {
           data: {
             ...(data.full_name ? { std_name: data.full_name } : {}),
             ...(data.phone ? { contact_no: data.phone } : {}),
-            ...(data.avatar !== undefined ? { std_photo: data.avatar } : {}),
+            ...(resolvedAvatar !== undefined ? { std_photo: resolvedAvatar } : {}),
             ...(data.address !== undefined ? { address: data.address } : {}),
             ...(data.city !== undefined ? { city: data.city } : {}),
             ...(data.state !== undefined ? { state: data.state } : {}),
@@ -113,7 +131,7 @@ export async function PUT(req: Request) {
           data: {
             ...(data.full_name ? { coach_name: data.full_name } : {}),
             ...(data.phone ? { contact_no: data.phone } : {}),
-            ...(data.avatar !== undefined ? { coach_photo: data.avatar } : {}),
+            ...(resolvedAvatar !== undefined ? { coach_photo: resolvedAvatar } : {}),
             ...(data.address !== undefined ? { address: data.address } : {}),
             ...(data.city !== undefined ? { city: data.city } : {}),
             updated_by: ctx.user.id,
@@ -127,7 +145,7 @@ export async function PUT(req: Request) {
           data: {
             ...(data.full_name ? { name: data.full_name } : {}),
             ...(data.phone ? { contact_no: data.phone } : {}),
-            ...(data.avatar !== undefined ? { photo: data.avatar } : {}),
+            ...(resolvedAvatar !== undefined ? { photo: resolvedAvatar } : {}),
             ...(data.address !== undefined ? { address: data.address } : {}),
             updated_by: ctx.user.id,
           },

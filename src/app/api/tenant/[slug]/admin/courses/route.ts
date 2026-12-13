@@ -7,6 +7,10 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const courseSchema = z.object({
   course_name: z.string().min(2, "Course name is required"),
@@ -76,19 +80,27 @@ export async function POST(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.courses.create",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = courseSchema.safeParse(body);
     if (!parsed.success) {
       return fail("Validation error", 422, parsed.error.flatten());
     }
 
     const d = parsed.data;
+    const uploadedImage = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "courses",
+        })
+      : undefined;
+
     const course = await prisma.course.create({
       data: {
         tenant_id: ctx.tenant!.id,
         course_name: d.course_name.trim(),
         category: d.category.trim(),
-        image: d.image || null,
+        image: uploadedImage ?? (d.image || null),
         description: d.description || null,
         price: d.price,
         status: d.status,

@@ -9,6 +9,8 @@ import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/select";
 import { getTodayDateStringInTz } from "@/lib/timezone";
 
 interface TimetableItem {
@@ -169,25 +171,26 @@ export default function TimetableReportPage() {
         isLoading={isLoading}
         filters={
           <div className="flex flex-wrap items-center gap-2">
-            <input
+            <Input
               type="date"
               value={selectedDate}
               onChange={(e) => {
                 setSelectedDate(e.target.value);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+              className="h-9 w-auto text-xs font-medium"
             />
-            <select
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Statuses</option>
-              <option value="PENDING">Pending</option>
-              <option value="COMPLETED">Completed</option>
-              <option value="CANCELLED">Cancelled</option>
-            </select>
+              onValueChange={setStatusFilter}
+              options={[
+                { value: "", label: "All Statuses" },
+                { value: "PENDING", label: "Pending" },
+                { value: "COMPLETED", label: "Completed" },
+                { value: "CANCELLED", label: "Cancelled" },
+              ]}
+              className="w-40"
+            />
           </div>
         }
         page={page}

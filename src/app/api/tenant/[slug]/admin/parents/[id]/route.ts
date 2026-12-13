@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateParentSchema = z.object({
   name: z.string().min(2).optional(),
@@ -86,7 +90,7 @@ export async function PUT(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.parents.edit",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateParentSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -100,6 +104,19 @@ export async function PUT(
       d.password && d.password.length >= 6
         ? await hashPassword(d.password)
         : undefined;
+    const uploadedPhoto = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "parents",
+        })
+      : undefined;
+    const resolvedPhoto =
+      uploadedPhoto !== undefined
+        ? uploadedPhoto
+        : d.photo !== undefined
+          ? d.photo || null
+          : undefined;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -107,7 +124,7 @@ export async function PUT(
         data: {
           ...(d.name ? { full_name: d.name.trim() } : {}),
           ...(d.contact_no ? { phone: d.contact_no } : {}),
-          ...(d.photo !== undefined ? { avatar: d.photo } : {}),
+          ...(resolvedPhoto !== undefined ? { avatar: resolvedPhoto } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),
           ...(pwdHash ? { password_hash: pwdHash } : {}),
           ...(d.status !== undefined ? { status: d.status } : {}),
@@ -119,7 +136,7 @@ export async function PUT(
         where: { id },
         data: {
           ...(d.name ? { name: d.name.trim() } : {}),
-          ...(d.photo !== undefined ? { photo: d.photo } : {}),
+          ...(resolvedPhoto !== undefined ? { photo: resolvedPhoto } : {}),
           ...(d.dob !== undefined ? { dob: d.dob ? new Date(d.dob) : null } : {}),
           ...(d.gender !== undefined ? { gender: d.gender } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),

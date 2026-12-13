@@ -9,6 +9,7 @@ import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { AppSelect } from "@/components/ui/select";
 import { formatTenantDateOnly } from "@/lib/timezone";
 
 interface LeaveRow {
@@ -189,50 +190,51 @@ export function StudentLeavesManager({
         }}
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={courseFilter}
-              onChange={(e) => {
-                setCourseFilter(e.target.value);
+              onValueChange={(val) => {
+                setCourseFilter(val);
                 setBatchFilter("");
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Courses</option>
-              {(coursesRes?.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.course_name}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Courses" },
+                ...(coursesRes?.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.course_name,
+                })),
+              ]}
+              className="w-44"
+            />
+            <AppSelect
               value={batchFilter}
-              onChange={(e) => {
-                setBatchFilter(e.target.value);
+              onValueChange={(val) => {
+                setBatchFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Batches</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Batches" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: b.batch_name,
+                })),
+              ]}
+              className="w-44"
+            />
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onValueChange={(val) => {
+                setStatusFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Leave Statuses</option>
-              <option value="PENDING">Pending</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
+              options={[
+                { value: "", label: "All Leave Statuses" },
+                { value: "PENDING", label: "Pending" },
+                { value: "APPROVED", label: "Approved" },
+                { value: "REJECTED", label: "Rejected" },
+              ]}
+              className="w-44"
+            />
           </div>
         }
         page={page}

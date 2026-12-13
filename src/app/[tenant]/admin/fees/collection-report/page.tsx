@@ -8,6 +8,7 @@ import { useAuth } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney, formatTenantDateTime } from "@/lib/timezone";
 
 interface CollectionRow {
@@ -128,32 +129,34 @@ export default function FeeCollectionReportPage() {
         }}
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={txType}
-              onChange={(e) => {
-                setTxType(e.target.value);
+              onValueChange={(val) => {
+                setTxType(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Types</option>
-              <option value="PAYMENT">Payments</option>
-              <option value="REFUND">Refunds</option>
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Types" },
+                { value: "PAYMENT", label: "Payments" },
+                { value: "REFUND", label: "Refunds" },
+              ]}
+              className="w-36"
+            />
+            <AppSelect
               value={method}
-              onChange={(e) => {
-                setMethod(e.target.value);
+              onValueChange={(val) => {
+                setMethod(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Methods</option>
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-              <option value="emailmoney">Email Money</option>
-            </select>
+              options={[
+                { value: "", label: "All Methods" },
+                { value: "cash", label: "Cash" },
+                { value: "upi", label: "UPI" },
+                { value: "card", label: "Card" },
+                { value: "emailmoney", label: "Email Money" },
+              ]}
+              className="w-40"
+            />
           </div>
         }
         page={page}

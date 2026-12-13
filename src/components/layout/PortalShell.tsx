@@ -47,6 +47,7 @@ import {
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { AppSelect } from "@/components/ui/select";
 import { cn, apiRequest } from "@/lib/api-client";
 import type { SidebarNodeDTO } from "@/lib/rbac";
 
@@ -499,21 +500,19 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5">
             {/* Multi-role Portal Switcher */}
             {session && session.availableRoles.length > 1 && (
-              <div className="flex items-center gap-1.5 rounded-xl border border-border bg-background px-2.5 py-1">
+              <div className="flex items-center gap-1.5">
                 <Repeat className="h-3.5 w-3.5 text-indigo-500" />
-                <select
+                <AppSelect
                   value={session.activeRole.id}
                   disabled={switchingRole}
-                  onChange={(e) => handleRoleSwitch(e.target.value)}
+                  onValueChange={handleRoleSwitch}
                   aria-label="Switch Portal Role"
-                  className="bg-transparent text-xs font-medium text-foreground focus:outline-none"
-                >
-                  {session.availableRoles.map((r) => (
-                    <option key={r.id} value={r.id} className="bg-card">
-                      {r.name} ({r.portal_type})
-                    </option>
-                  ))}
-                </select>
+                  className="h-8 w-auto min-w-[140px] text-xs font-medium"
+                  options={session.availableRoles.map((r) => ({
+                    value: r.id,
+                    label: `${r.name} (${r.portal_type})`,
+                  }))}
+                />
               </div>
             )}
 

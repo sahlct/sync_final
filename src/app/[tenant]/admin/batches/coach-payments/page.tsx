@@ -10,6 +10,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney, formatTenantDateOnly } from "@/lib/timezone";
 
 interface CoachPaymentRow {
@@ -191,19 +194,20 @@ export default function CoachPaymentsPage() {
           setPage(1);
         }}
         filters={
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onValueChange={(val) => {
+              setStatusFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-          >
-            <option value="">All Payment Statuses</option>
-            <option value="PENDING">Pending</option>
-            <option value="PARTIAL">Partial</option>
-            <option value="PAID">Paid</option>
-          </select>
+            options={[
+              { value: "", label: "All Payment Statuses" },
+              { value: "PENDING", label: "Pending" },
+              { value: "PARTIAL", label: "Partial" },
+              { value: "PAID", label: "Paid" },
+            ]}
+            className="w-48"
+          />
         }
         page={page}
         limit={limit}
@@ -228,37 +232,35 @@ export default function CoachPaymentsPage() {
         isSubmitting={payMutation.isPending}
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Payout Amount ({currency}) *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Payout Amount ({currency}) *</Label>
+            <Input
               type="number"
               step="0.01"
               min="0.01"
               required
               value={payAmount}
               onChange={(e) => setPayAmount(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Payment Method</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Payment Method</Label>
+            <AppSelect
               value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="emailmoney">Email Money</option>
-            </select>
+              onValueChange={setPayMethod}
+              options={[
+                { value: "cash", label: "Cash" },
+                { value: "upi", label: "UPI" },
+                { value: "bank_transfer", label: "Bank Transfer" },
+                { value: "emailmoney", label: "Email Money" },
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Reference No</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Reference No</Label>
+            <Input
               value={referenceNo}
               onChange={(e) => setReferenceNo(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
         </div>

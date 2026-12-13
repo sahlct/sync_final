@@ -2,6 +2,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateBatchSchema = z.object({
   batch_name: z.string().min(2).optional(),
@@ -90,7 +94,7 @@ export async function PUT(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.batches.edit",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateBatchSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -100,6 +104,14 @@ export async function PUT(
     if (!existing) return fail("Batch not found", 404);
 
     const d = parsed.data;
+    const uploadedImage = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "batches",
+        })
+      : undefined;
+
     const nextType = d.batch_type ?? existing.batch_type;
     const resolvedStrength =
       nextType === "SINGLE"
@@ -120,7 +132,11 @@ export async function PUT(
           ...(d.visibility ? { visibility: d.visibility } : {}),
           strength: resolvedStrength,
           ...(d.description !== undefined ? { description: d.description } : {}),
-          ...(d.batch_image !== undefined ? { batch_image: d.batch_image } : {}),
+          ...(uploadedImage !== undefined
+            ? { batch_image: uploadedImage }
+            : d.batch_image !== undefined
+              ? { batch_image: d.batch_image || null }
+              : {}),
           ...(d.start_date !== undefined
             ? { start_date: d.start_date ? new Date(d.start_date) : null }
             : {}),

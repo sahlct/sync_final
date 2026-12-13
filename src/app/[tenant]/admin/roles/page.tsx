@@ -11,6 +11,11 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import type { PortalType } from "@prisma/client";
 
 interface PermissionItem {
@@ -363,25 +368,24 @@ export default function RolesAndPermissionsPage() {
       >
         <div className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Role Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Role Name *</Label>
+              <Input
                 required
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="e.g. Fee Manager, Head Coach"
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Portal Scope *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Portal Scope *</Label>
+              <AppSelect
                 disabled={modalMode === "edit"}
                 value={form.portal_type}
-                onChange={(e) =>
+                onValueChange={(val) =>
                   setForm((f) => ({
                     ...f,
-                    portal_type: e.target.value as
+                    portal_type: val as
                       | "ADMIN"
                       | "COACH"
                       | "STUDENT"
@@ -389,13 +393,13 @@ export default function RolesAndPermissionsPage() {
                     permission_ids: [],
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm disabled:opacity-60"
-              >
-                <option value="ADMIN">ADMIN</option>
-                <option value="COACH">COACH</option>
-                <option value="STUDENT">STUDENT</option>
-                <option value="PARENT">PARENT</option>
-              </select>
+                options={[
+                  { value: "ADMIN", label: "ADMIN" },
+                  { value: "COACH", label: "COACH" },
+                  { value: "STUDENT", label: "STUDENT" },
+                  { value: "PARENT", label: "PARENT" },
+                ]}
+              />
             </div>
           </div>
 
@@ -404,8 +408,10 @@ export default function RolesAndPermissionsPage() {
               <p className="text-xs font-bold uppercase text-muted-foreground">
                 Module Permissions Matrix ({form.portal_type})
               </p>
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={() =>
                   setForm((f) => ({
                     ...f,
@@ -415,10 +421,10 @@ export default function RolesAndPermissionsPage() {
                         : scopedPermissions.map((p) => p.id),
                   }))
                 }
-                className="text-xs font-semibold text-indigo-600 hover:underline"
+                className="h-auto p-0 text-xs font-semibold"
               >
                 Toggle All
-              </button>
+              </Button>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -440,10 +446,9 @@ export default function RolesAndPermissionsPage() {
                               : "border-border"
                           }`}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={checked}
-                            onChange={() =>
+                            onCheckedChange={() =>
                               setForm((f) => ({
                                 ...f,
                                 permission_ids: checked
@@ -488,10 +493,9 @@ export default function RolesAndPermissionsPage() {
                 className="flex cursor-pointer items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
               >
                 <span className="flex items-center gap-2 font-semibold">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={checked}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       setSelectedUserRoleIds((prev) =>
                         checked ? prev.filter((id) => id !== r.id) : [...prev, r.id]
                       )

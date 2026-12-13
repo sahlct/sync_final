@@ -8,6 +8,10 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 import { provisionTenantDefaults } from "@/lib/tenant-bootstrap";
 
 const createCompanySchema = z.object({
@@ -101,7 +105,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const ctx = await requireAuth(req, { requireSuperadmin: true });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = createCompanySchema.safeParse(body);
     if (!parsed.success) {
       return fail("Validation error", 422, parsed.error.flatten());
@@ -117,6 +121,13 @@ export async function POST(req: Request) {
     }
 
     const adminHash = await hashPassword(d.admin_password);
+    const uploadedLogo = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: cleanSlug,
+          folder: folderHint || "logos",
+        })
+      : undefined;
 
     const created = await prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
@@ -129,7 +140,7 @@ export async function POST(req: Request) {
           city: d.city || null,
           state: d.state || null,
           country: d.country || null,
-          logo: d.logo || null,
+          logo: uploadedLogo ?? (d.logo || null),
           timezone: d.timezone,
           currency: d.currency,
           subscription_plan: d.subscription_plan,

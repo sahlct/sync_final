@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Eye, Plus, Trash2 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -14,6 +14,10 @@ import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CloudImage } from "@/components/ui/CloudImage";
 import { TagInput } from "@/components/ui/TagInput";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney } from "@/lib/timezone";
 
 interface CoachRow {
@@ -68,6 +72,7 @@ export default function CoachesPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_COACH);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [viewTarget, setViewTarget] = useState<CoachRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CoachRow | null>(null);
 
@@ -85,15 +90,15 @@ export default function CoachesPage() {
         ...form,
         salary_amount: Number(form.salary_amount || 0),
       };
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/coaches`, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/coaches/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/coaches`
+            : `/api/tenant/${tenant}/admin/coaches/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload,
+        file: photoFile,
+        folder: "coaches",
       });
     },
     onSuccess: async (res) => {
@@ -102,6 +107,7 @@ export default function CoachesPage() {
         description: res.message,
         variant: "success",
       });
+      setPhotoFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "coaches"] });
     },
@@ -189,18 +195,23 @@ export default function CoachesPage() {
       className: "text-right",
       render: (r) => (
         <div className="flex justify-end gap-1">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setViewTarget(r)}
-            className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-500/10"
+            className="h-8 w-8 text-emerald-600 hover:bg-emerald-500/10"
           >
             <Eye className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => {
               setModalMode("edit");
               setEditingId(r.id);
+              setPhotoFile(null);
               setForm({
                 coach_name: r.coach_name,
                 coach_photo: r.coach_photo ?? "",
@@ -221,17 +232,19 @@ export default function CoachesPage() {
               });
               setModalOpen(true);
             }}
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(r)}
-            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -255,18 +268,18 @@ export default function CoachesPage() {
           setPage(1);
         }}
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setModalMode("create");
               setEditingId(null);
+              setPhotoFile(null);
               setForm(EMPTY_COACH);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Coach
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -295,111 +308,105 @@ export default function CoachesPage() {
           <ImageUploadField
             label="Coach Photo"
             value={form.coach_photo}
-            folder="coaches"
+            file={photoFile}
             onChange={(url) => setForm((f) => ({ ...f, coach_photo: url }))}
+            onFileChange={setPhotoFile}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Coach Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Coach Name *</Label>
+              <Input
                 required
                 value={form.coach_name}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, coach_name: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Email *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Email *</Label>
+              <Input
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Contact No *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Contact No *</Label>
+              <Input
                 required
                 value={form.contact_no}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, contact_no: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">DOB</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>DOB</Label>
+              <Input
                 type="date"
                 value={form.dob}
                 onChange={(e) => setForm((f) => ({ ...f, dob: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Gender</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Gender</Label>
+              <AppSelect
                 value={form.gender}
-                onChange={(e) => setForm((f) => ({ ...f, gender: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
+                onValueChange={(val) => setForm((f) => ({ ...f, gender: val }))}
+                options={[
+                  { value: "Male", label: "Male" },
+                  { value: "Female", label: "Female" },
+                  { value: "Other", label: "Other" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">
+            <div className="space-y-1.5">
+              <Label>
                 {modalMode === "create" ? "Password *" : "New Password (optional)"}
-              </label>
-              <input
+              </Label>
+              <Input
                 type="password"
                 required={modalMode === "create"}
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">City</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>City</Label>
+              <Input
                 value={form.city}
                 onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Salary Mode</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Salary Mode</Label>
+              <AppSelect
                 value={form.salary_mode}
-                onChange={(e) =>
+                onValueChange={(val) =>
                   setForm((f) => ({
                     ...f,
-                    salary_mode: e.target.value as CoachRow["salary_mode"],
+                    salary_mode: val as CoachRow["salary_mode"],
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="PER_CLASS">Per Class</option>
-                <option value="HOUR">Hourly</option>
-                <option value="DAY">Daily</option>
-                <option value="MONTHLY">Monthly</option>
-              </select>
+                options={[
+                  { value: "PER_CLASS", label: "Per Class" },
+                  { value: "HOUR", label: "Hourly" },
+                  { value: "DAY", label: "Daily" },
+                  { value: "MONTHLY", label: "Monthly" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Salary Amount ({currency})</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Salary Amount ({currency})</Label>
+              <Input
                 type="number"
                 step="0.01"
                 value={form.salary_amount}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, salary_amount: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>

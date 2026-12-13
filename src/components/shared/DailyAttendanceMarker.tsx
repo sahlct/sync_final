@@ -8,6 +8,9 @@ import { apiRequest, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { AppSelect } from "@/components/ui/select";
 import { getTodayDateStringInTz } from "@/lib/timezone";
 
 type AttendanceStatus = "PRESENT" | "ABSENT" | "LATE" | "EXCUSED";
@@ -133,40 +136,40 @@ export function DailyAttendanceMarker({
       <PageHeader title={title} description={description} />
 
       <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4">
-        <select
+        <AppSelect
           value={courseId}
-          onChange={(e) => {
-            setCourseId(e.target.value);
+          onValueChange={(val) => {
+            setCourseId(val);
             setBatchId("");
           }}
-          className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-        >
-          <option value="">All Courses</option>
-          {(coursesRes?.data ?? []).map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.course_name}
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "", label: "All Courses" },
+            ...(coursesRes?.data ?? []).map((c) => ({
+              value: c.id,
+              label: c.course_name,
+            })),
+          ]}
+          className="w-48"
+        />
 
-        <select
+        <AppSelect
           value={batchId}
-          onChange={(e) => setBatchId(e.target.value)}
-          className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-        >
-          <option value="">All Batches</option>
-          {(batchesRes?.data ?? []).map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.batch_name}
-            </option>
-          ))}
-        </select>
+          onValueChange={setBatchId}
+          options={[
+            { value: "", label: "All Batches" },
+            ...(batchesRes?.data ?? []).map((b) => ({
+              value: b.id,
+              label: b.batch_name,
+            })),
+          ]}
+          className="w-48"
+        />
 
-        <input
+        <Input
           type="date"
           value={dateStr}
           onChange={(e) => setDateStr(e.target.value)}
-          className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
+          className="h-9 w-auto text-xs font-medium"
         />
       </div>
 
@@ -198,14 +201,14 @@ export function DailyAttendanceMarker({
                   </p>
                 </div>
                 {cls.batch.enrollments.length > 0 && (
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
                     disabled={saveMutation.isPending}
                     onClick={() => saveMutation.mutate(cls)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
                   >
                     <Save className="h-3.5 w-3.5" /> Save Class Attendance
-                  </button>
+                  </Button>
                 )}
               </div>
 

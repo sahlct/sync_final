@@ -7,6 +7,10 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const venueSchema = z.object({
   venue_name: z.string().min(2, "Venue name is required"),
@@ -83,13 +87,21 @@ export async function POST(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.venues.create",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = venueSchema.safeParse(body);
     if (!parsed.success) {
       return fail("Validation error", 422, parsed.error.flatten());
     }
 
     const d = parsed.data;
+    const uploadedImage = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "venues",
+        })
+      : undefined;
+
     const venue = await prisma.venue.create({
       data: {
         tenant_id: ctx.tenant!.id,
@@ -102,7 +114,7 @@ export async function POST(
         capacity: d.capacity ?? null,
         contact_no: d.contact_no || null,
         facilities: d.facilities,
-        image: d.image || null,
+        image: uploadedImage ?? (d.image || null),
         notes: d.notes || null,
         status: d.status,
         created_by: ctx.user.id,

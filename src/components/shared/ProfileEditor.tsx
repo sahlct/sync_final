@@ -3,10 +3,13 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Save } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 interface ProfilePayload {
   id: string;
@@ -37,6 +40,7 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
   const [fullName, setFullName] = useState(initial.full_name ?? "");
   const [phone, setPhone] = useState(initial.phone ?? "");
   const [avatar, setAvatar] = useState(initial.avatar ?? "");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [address, setAddress] = useState(
     initial.student?.address ??
       initial.coach?.address ??
@@ -53,9 +57,10 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
 
   const mutation = useMutation({
     mutationFn: async () => {
-      return apiRequest("/api/auth/profile", {
+      return apiSubmitWithFile<{ avatar?: string | null }>({
+        url: "/api/auth/profile",
         method: "PUT",
-        body: JSON.stringify({
+        payload: {
           full_name: fullName,
           phone: phone || null,
           avatar: avatar || null,
@@ -66,11 +71,17 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
           ...(newPassword
             ? { current_password: currentPassword, new_password: newPassword }
             : {}),
-        }),
+        },
+        file: avatarFile,
+        folder: "avatars",
       });
     },
     onSuccess: async (res) => {
       toast({ title: "Profile updated", description: res.message, variant: "success" });
+      setAvatarFile(null);
+      if (res.data?.avatar !== undefined) {
+        setAvatar(res.data.avatar ?? "");
+      }
       setCurrentPassword("");
       setNewPassword("");
       await queryClient.invalidateQueries({ queryKey: ["auth", "profile"] });
@@ -96,73 +107,68 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
       <ImageUploadField
         label="Profile Photo"
         value={avatar}
-        folder="avatars"
+        file={avatarFile}
         onChange={setAvatar}
+        onFileChange={setAvatarFile}
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">Full Name</label>
-          <input
+          <Label>Full Name</Label>
+          <Input
             type="text"
             required
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">Email</label>
-          <input
+          <Label>Email</Label>
+          <Input
             type="email"
             disabled
             value={initial.email}
-            className="h-10 w-full rounded-xl border border-border bg-muted px-3 text-sm text-muted-foreground"
+            className="bg-muted text-muted-foreground"
           />
         </div>
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">Phone</label>
-          <input
+          <Label>Phone</Label>
+          <Input
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">Address</label>
-          <input
+          <Label>Address</Label>
+          <Input
             type="text"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">City</label>
-          <input
+          <Label>City</Label>
+          <Input
             type="text"
             value={city}
             onChange={(e) => setCity(e.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
           />
         </div>
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium">State / Country</label>
+          <Label>State / Country</Label>
           <div className="grid grid-cols-2 gap-2">
-            <input
+            <Input
               type="text"
               placeholder="State"
               value={stateVal}
               onChange={(e) => setStateVal(e.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
-            <input
+            <Input
               type="text"
               placeholder="Country"
               value={country}
               onChange={(e) => setCountry(e.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>
@@ -174,39 +180,33 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
         </h3>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium">Current Password</label>
-            <input
+            <Label>Current Password</Label>
+            <Input
               type="password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium">New Password</label>
-            <input
+            <Label>New Password</Label>
+            <Input
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>
       </div>
 
       <div className="flex justify-end">
-        <button
-          type="submit"
-          disabled={mutation.isPending}
-          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
-        >
+        <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Save className="h-4 w-4" />
           )}
           Save Profile
-        </button>
+        </Button>
       </div>
     </form>
   );

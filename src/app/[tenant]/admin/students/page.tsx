@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Eye, Plus, Trash2 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -14,6 +14,10 @@ import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 
 interface StudentRow {
   id: string;
@@ -61,6 +65,7 @@ export default function StudentsPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_STUDENT);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudentRow | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -73,15 +78,15 @@ export default function StudentsPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/students`, {
-          method: "POST",
-          body: JSON.stringify(form),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/students/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(form),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/students`
+            : `/api/tenant/${tenant}/admin/students/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload: form,
+        file: photoFile,
+        folder: "students",
       });
     },
     onSuccess: async (res) => {
@@ -90,6 +95,7 @@ export default function StudentsPage() {
         description: res.message,
         variant: "success",
       });
+      setPhotoFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "students"] });
     },
@@ -188,11 +194,14 @@ export default function StudentsPage() {
           >
             <Eye className="h-4 w-4" />
           </Link>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => {
               setModalMode("edit");
               setEditingId(r.id);
+              setPhotoFile(null);
               setForm({
                 std_name: r.std_name,
                 std_photo: r.std_photo ?? "",
@@ -209,17 +218,19 @@ export default function StudentsPage() {
               });
               setModalOpen(true);
             }}
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(r)}
-            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -243,32 +254,33 @@ export default function StudentsPage() {
           setPage(1);
         }}
         filters={
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onValueChange={(val) => {
+              setStatusFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-          >
-            <option value="">All Status</option>
-            <option value="1">Active</option>
-            <option value="0">Inactive</option>
-          </select>
+            options={[
+              { value: "", label: "All Status" },
+              { value: "1", label: "Active" },
+              { value: "0", label: "Inactive" },
+            ]}
+            className="w-36"
+          />
         }
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setModalMode("create");
               setEditingId(null);
+              setPhotoFile(null);
               setForm(EMPTY_STUDENT);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Student
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -297,119 +309,111 @@ export default function StudentsPage() {
           <ImageUploadField
             label="Student Photo"
             value={form.std_photo}
-            folder="students"
+            file={photoFile}
             onChange={(url) => setForm((f) => ({ ...f, std_photo: url }))}
+            onFileChange={setPhotoFile}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Student Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Student Name *</Label>
+              <Input
                 required
                 value={form.std_name}
                 onChange={(e) => setForm((f) => ({ ...f, std_name: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Email *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Email *</Label>
+              <Input
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Contact No *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Contact No *</Label>
+              <Input
                 required
                 value={form.contact_no}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, contact_no: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Date of Birth</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Date of Birth</Label>
+              <Input
                 type="date"
                 value={form.dob}
                 onChange={(e) => setForm((f) => ({ ...f, dob: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Gender</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Gender</Label>
+              <AppSelect
                 value={form.gender}
-                onChange={(e) => setForm((f) => ({ ...f, gender: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
-              </select>
+                onValueChange={(val) => setForm((f) => ({ ...f, gender: val }))}
+                options={[
+                  { value: "Male", label: "Male" },
+                  { value: "Female", label: "Female" },
+                  { value: "Other", label: "Other" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">
+            <div className="space-y-1.5">
+              <Label>
                 {modalMode === "create"
                   ? "Password *"
                   : "New Password (optional)"}
-              </label>
-              <input
+              </Label>
+              <Input
                 type="password"
                 required={modalMode === "create"}
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium">Address</label>
-              <input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Address</Label>
+              <Input
                 value={form.address}
                 onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">City</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>City</Label>
+              <Input
                 value={form.city}
                 onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">State</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>State</Label>
+              <Input
                 value={form.state}
                 onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Country</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Country</Label>
+              <Input
                 value={form.country}
                 onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value={1}>Active (1)</option>
-                <option value={0}>Inactive (0)</option>
-              </select>
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
+              />
             </div>
           </div>
         </div>

@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateCompanySchema = z.object({
   name: z.string().min(2).optional(),
@@ -81,7 +85,7 @@ export async function PUT(
   try {
     const ctx = await requireAuth(req, { requireSuperadmin: true });
     const { id } = await context.params;
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateCompanySchema.safeParse(body);
     if (!parsed.success) {
       return fail("Validation error", 422, parsed.error.flatten());
@@ -100,6 +104,14 @@ export async function PUT(
       }
     }
 
+    const uploadedLogo = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: (d.slug || existing.slug).trim().toLowerCase(),
+          folder: folderHint || "logos",
+        })
+      : undefined;
+
     const updated = await prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.update({
         where: { id },
@@ -112,7 +124,11 @@ export async function PUT(
           ...(d.city !== undefined ? { city: d.city } : {}),
           ...(d.state !== undefined ? { state: d.state } : {}),
           ...(d.country !== undefined ? { country: d.country } : {}),
-          ...(d.logo !== undefined ? { logo: d.logo } : {}),
+          ...(uploadedLogo !== undefined
+            ? { logo: uploadedLogo }
+            : d.logo !== undefined
+              ? { logo: d.logo || null }
+              : {}),
           ...(d.timezone ? { timezone: d.timezone } : {}),
           ...(d.currency ? { currency: d.currency } : {}),
           ...(d.subscription_plan ? { subscription_plan: d.subscription_plan } : {}),

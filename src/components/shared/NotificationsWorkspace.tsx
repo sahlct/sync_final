@@ -12,6 +12,11 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatTenantDateTime } from "@/lib/timezone";
 
 interface NotificationRow {
@@ -253,98 +258,93 @@ export function NotificationsWorkspace() {
       >
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Target Scope *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Target Scope *</Label>
+              <AppSelect
                 value={form.target_scope}
-                onChange={(e) =>
+                onValueChange={(val) =>
                   setForm((f) => ({
                     ...f,
-                    target_scope: e.target.value as typeof form.target_scope,
+                    target_scope: val as typeof form.target_scope,
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="COMPANY">Company-Wide</option>
-                <option value="COURSE">Course-Wise</option>
-                <option value="BATCH">Batch-Wise</option>
-                <option value="SINGLE">Single / Selected Users</option>
-              </select>
+                options={[
+                  { value: "COMPANY", label: "Company-Wide" },
+                  { value: "COURSE", label: "Course-Wise" },
+                  { value: "BATCH", label: "Batch-Wise" },
+                  { value: "SINGLE", label: "Single / Selected Users" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Priority</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Priority</Label>
+              <AppSelect
                 value={form.priority}
-                onChange={(e) =>
+                onValueChange={(val) =>
                   setForm((f) => ({
                     ...f,
-                    priority: e.target.value as typeof form.priority,
+                    priority: val as typeof form.priority,
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="LOW">LOW</option>
-                <option value="NORMAL">NORMAL</option>
-                <option value="HIGH">HIGH</option>
-                <option value="URGENT">URGENT</option>
-              </select>
+                options={[
+                  { value: "LOW", label: "LOW" },
+                  { value: "NORMAL", label: "NORMAL" },
+                  { value: "HIGH", label: "HIGH" },
+                  { value: "URGENT", label: "URGENT" },
+                ]}
+              />
             </div>
           </div>
 
           {form.target_scope === "COURSE" && (
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Select Course *</label>
-              <select
-                required
+            <div className="space-y-1.5">
+              <Label>Select Course *</Label>
+              <AppSelect
                 value={form.course_id}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, course_id: e.target.value }))
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, course_id: val }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="">Choose Course</option>
-                {(coursesRes?.data ?? []).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.course_name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: "Choose Course" },
+                  ...(coursesRes?.data ?? []).map((c) => ({
+                    value: c.id,
+                    label: c.course_name,
+                  })),
+                ]}
+              />
             </div>
           )}
 
           {form.target_scope === "BATCH" && (
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Select Batch *</label>
-              <select
-                required
+            <div className="space-y-1.5">
+              <Label>Select Batch *</Label>
+              <AppSelect
                 value={form.batch_id}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, batch_id: e.target.value }))
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, batch_id: val }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="">Choose Batch</option>
-                {(batchesRes?.data ?? []).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.batch_name}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: "", label: "Choose Batch" },
+                  ...(batchesRes?.data ?? []).map((b) => ({
+                    value: b.id,
+                    label: b.batch_name,
+                  })),
+                ]}
+              />
             </div>
           )}
 
           {form.target_scope === "SINGLE" ? (
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Select Users</label>
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-border bg-background p-3 text-xs">
+            <div className="space-y-1.5">
+              <Label>Select Users</Label>
+              <div className="max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-input bg-background p-3 text-xs">
                 {(usersRes?.data ?? []).map((u) => {
                   const checked = form.recipient_user_ids.includes(u.id);
                   return (
                     <label key={u.id} className="flex cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={checked}
-                        onChange={() =>
+                        onCheckedChange={() =>
                           setForm((f) => ({
                             ...f,
                             recipient_user_ids: checked
@@ -362,20 +362,19 @@ export function NotificationsWorkspace() {
               </div>
             </div>
           ) : (
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Recipient Roles</label>
+            <div className="space-y-1.5">
+              <Label>Recipient Roles</Label>
               <div className="flex flex-wrap gap-2">
                 {(["COACH", "STUDENT", "PARENT", "ADMIN"] as const).map((role) => {
                   const checked = form.target_roles.includes(role);
                   return (
                     <label
                       key={role}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium"
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium"
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={checked}
-                        onChange={() =>
+                        onCheckedChange={() =>
                           setForm((f) => ({
                             ...f,
                             target_roles: checked
@@ -392,23 +391,21 @@ export function NotificationsWorkspace() {
             </div>
           )}
 
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Title *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Title *</Label>
+            <Input
               required
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Message *</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Message *</Label>
+            <Textarea
               required
               rows={3}
               value={form.message}
               onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </div>
         </div>

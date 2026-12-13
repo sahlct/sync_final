@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateCoachSchema = z.object({
   coach_name: z.string().min(2).optional(),
@@ -72,7 +76,7 @@ export async function PUT(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.coaches.edit",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateCoachSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -86,6 +90,19 @@ export async function PUT(
       d.password && d.password.length >= 6
         ? await hashPassword(d.password)
         : undefined;
+    const uploadedPhoto = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "coaches",
+        })
+      : undefined;
+    const resolvedPhoto =
+      uploadedPhoto !== undefined
+        ? uploadedPhoto
+        : d.coach_photo !== undefined
+          ? d.coach_photo || null
+          : undefined;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -93,7 +110,7 @@ export async function PUT(
         data: {
           ...(d.coach_name ? { full_name: d.coach_name.trim() } : {}),
           ...(d.contact_no ? { phone: d.contact_no } : {}),
-          ...(d.coach_photo !== undefined ? { avatar: d.coach_photo } : {}),
+          ...(resolvedPhoto !== undefined ? { avatar: resolvedPhoto } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),
           ...(pwdHash ? { password_hash: pwdHash } : {}),
           ...(d.status !== undefined ? { status: d.status } : {}),
@@ -105,7 +122,7 @@ export async function PUT(
         where: { id },
         data: {
           ...(d.coach_name ? { coach_name: d.coach_name.trim() } : {}),
-          ...(d.coach_photo !== undefined ? { coach_photo: d.coach_photo } : {}),
+          ...(resolvedPhoto !== undefined ? { coach_photo: resolvedPhoto } : {}),
           ...(d.dob !== undefined ? { dob: d.dob ? new Date(d.dob) : null } : {}),
           ...(d.gender !== undefined ? { gender: d.gender } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),

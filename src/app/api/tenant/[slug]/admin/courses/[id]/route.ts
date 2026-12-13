@@ -2,6 +2,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateCourseSchema = z.object({
   course_name: z.string().min(2).optional(),
@@ -57,7 +61,7 @@ export async function PUT(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.courses.edit",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateCourseSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -66,9 +70,25 @@ export async function PUT(
     });
     if (!existing) return fail("Course not found", 404);
 
+    const uploadedImage = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "courses",
+        })
+      : undefined;
+
     const updated = await prisma.course.update({
       where: { id },
-      data: { ...parsed.data, updated_by: ctx.user.id },
+      data: {
+        ...parsed.data,
+        ...(uploadedImage !== undefined
+          ? { image: uploadedImage }
+          : parsed.data.image !== undefined
+            ? { image: parsed.data.image || null }
+            : {}),
+        updated_by: ctx.user.id,
+      },
     });
     return ok(updated, "Course updated successfully");
   } catch (err) {

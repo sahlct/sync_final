@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Eye, Plus, Trash2 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -14,6 +14,11 @@ import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/timezone";
 
 interface CourseRecord {
@@ -66,6 +71,7 @@ export default function CoursesPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_COURSE);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CourseRecord | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -84,15 +90,15 @@ export default function CoursesPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/courses`, {
-          method: "POST",
-          body: JSON.stringify(form),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/courses/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(form),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/courses`
+            : `/api/tenant/${tenant}/admin/courses/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload: form,
+        file: imageFile,
+        folder: "courses",
       });
     },
     onSuccess: async (res) => {
@@ -101,6 +107,7 @@ export default function CoursesPage() {
         description: res.message,
         variant: "success",
       });
+      setImageFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "courses"] });
     },
@@ -134,12 +141,14 @@ export default function CoursesPage() {
     setModalMode("create");
     setEditingId(null);
     setForm(EMPTY_COURSE);
+    setImageFile(null);
     setModalOpen(true);
   }
 
   function openEdit(c: CourseRecord) {
     setModalMode("edit");
     setEditingId(c.id);
+    setImageFile(null);
     setForm({
       course_name: c.course_name,
       category: c.category,
@@ -222,22 +231,26 @@ export default function CoursesPage() {
           >
             <Eye className="h-4 w-4" />
           </Link>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => openEdit(row)}
             title="Edit Course"
-            className="rounded-lg p-1.5 text-indigo-600 transition hover:bg-indigo-500/10 dark:text-indigo-400"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(row)}
             title="Delete Course"
-            className="rounded-lg p-1.5 text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -263,44 +276,38 @@ export default function CoursesPage() {
         searchPlaceholder="Search courses..."
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={categoryFilter}
-              onChange={(e) => {
-                setCategoryFilter(e.target.value);
+              onValueChange={(val) => {
+                setCategoryFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">All Sports</option>
-              {SPORTS_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Sports" },
+                ...SPORTS_CATEGORIES.map((c) => ({ value: c, label: c })),
+              ]}
+              className="w-40"
+            />
+            <AppSelect
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
+              onValueChange={(val) => {
+                setStatusFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="">All Status</option>
-              <option value="1">Active</option>
-              <option value="0">Inactive</option>
-            </select>
+              options={[
+                { value: "", label: "All Status" },
+                { value: "1", label: "Active" },
+                { value: "0", label: "Inactive" },
+              ]}
+              className="w-36"
+            />
           </div>
         }
         actions={
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
-          >
+          <Button type="button" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Create New Course
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -328,70 +335,62 @@ export default function CoursesPage() {
           <ImageUploadField
             label="Course Image"
             value={form.image}
-            folder="courses"
+            file={imageFile}
             onChange={(url) => setForm((f) => ({ ...f, image: url }))}
+            onFileChange={setImageFile}
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Course Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Course Name *</Label>
+              <Input
                 required
                 value={form.course_name}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, course_name: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Sport Category *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Sport Category *</Label>
+              <AppSelect
                 value={form.category}
-                onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-              >
-                {SPORTS_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(val) => setForm((f) => ({ ...f, category: val }))}
+                options={SPORTS_CATEGORIES.map((c) => ({ value: c, label: c }))}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Price ({currency}) *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Price ({currency}) *</Label>
+              <Input
                 type="number"
                 min={0}
                 step="0.01"
                 required
                 value={form.price}
                 onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-              >
-                <option value={1}>Active (1)</option>
-                <option value={0}>Inactive (0)</option>
-              </select>
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
+              />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Description</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Description</Label>
+            <Textarea
               rows={3}
               value={form.description}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>

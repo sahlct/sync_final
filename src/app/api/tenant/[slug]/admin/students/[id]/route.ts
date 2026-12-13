@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword } from "@/lib/auth";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 const updateStudentSchema = z.object({
   std_name: z.string().min(2).optional(),
@@ -98,7 +102,7 @@ export async function PUT(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.students.edit",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = updateStudentSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -112,6 +116,19 @@ export async function PUT(
       d.password && d.password.length >= 6
         ? await hashPassword(d.password)
         : undefined;
+    const uploadedPhoto = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "students",
+        })
+      : undefined;
+    const resolvedPhoto =
+      uploadedPhoto !== undefined
+        ? uploadedPhoto
+        : d.std_photo !== undefined
+          ? d.std_photo || null
+          : undefined;
 
     const updated = await prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -119,7 +136,7 @@ export async function PUT(
         data: {
           ...(d.std_name ? { full_name: d.std_name.trim() } : {}),
           ...(d.contact_no ? { phone: d.contact_no } : {}),
-          ...(d.std_photo !== undefined ? { avatar: d.std_photo } : {}),
+          ...(resolvedPhoto !== undefined ? { avatar: resolvedPhoto } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),
           ...(pwdHash ? { password_hash: pwdHash } : {}),
           ...(d.status !== undefined ? { status: d.status } : {}),
@@ -131,7 +148,7 @@ export async function PUT(
         where: { id },
         data: {
           ...(d.std_name ? { std_name: d.std_name.trim() } : {}),
-          ...(d.std_photo !== undefined ? { std_photo: d.std_photo } : {}),
+          ...(resolvedPhoto !== undefined ? { std_photo: resolvedPhoto } : {}),
           ...(d.dob !== undefined ? { dob: d.dob ? new Date(d.dob) : null } : {}),
           ...(d.gender !== undefined ? { gender: d.gender } : {}),
           ...(d.email ? { email: d.email.trim().toLowerCase() } : {}),

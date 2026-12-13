@@ -7,6 +7,10 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 import { ensureTenantUserWithPortalRole } from "@/lib/tenant-user-helper";
 
 const studentSchema = z.object({
@@ -105,7 +109,7 @@ export async function POST(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.students.create",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = studentSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -119,6 +123,15 @@ export async function POST(
       return fail("A student with this email already exists in this academy", 409);
     }
 
+    const uploadedPhoto = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "students",
+        })
+      : undefined;
+    const resolvedPhoto = uploadedPhoto ?? (d.std_photo || null);
+
     const created = await prisma.$transaction(async (tx) => {
       const user = await ensureTenantUserWithPortalRole({
         tx,
@@ -126,7 +139,7 @@ export async function POST(
         email,
         fullName: d.std_name,
         phone: d.contact_no,
-        avatar: d.std_photo ?? null,
+        avatar: resolvedPhoto,
         password: d.password,
         portalType: "STUDENT",
         actorId: ctx.user.id,
@@ -137,7 +150,7 @@ export async function POST(
           tenant_id: ctx.tenant!.id,
           user_id: user.id,
           std_name: d.std_name.trim(),
-          std_photo: d.std_photo || null,
+          std_photo: resolvedPhoto,
           dob: d.dob ? new Date(d.dob) : null,
           gender: d.gender || null,
           email,

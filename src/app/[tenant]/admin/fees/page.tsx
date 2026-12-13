@@ -10,6 +10,9 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney, formatTenantDateTime } from "@/lib/timezone";
 
 interface EnrollmentFeeInfo {
@@ -275,12 +278,11 @@ export default function FeeEntryListPage() {
         {selectedStudent && (
           <div className="space-y-4">
             {/* Batch Selector (essential when student has multiple batches) */}
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Select Student Batch *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Select Student Batch *</Label>
+              <AppSelect
                 value={selectedEnrollmentId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
+                onValueChange={(nextId) => {
                   setSelectedEnrollmentId(nextId);
                   const found = selectedStudent.enrollments.find(
                     (en) => en.id === nextId
@@ -291,14 +293,11 @@ export default function FeeEntryListPage() {
                     setAmount(String(found.paid_amount));
                   }
                 }}
-                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                {selectedStudent.enrollments.map((en) => (
-                  <option key={en.id} value={en.id}>
-                    {en.course_name} — {en.batch_name}
-                  </option>
-                ))}
-              </select>
+                options={selectedStudent.enrollments.map((en) => ({
+                  value: en.id,
+                  label: `${en.course_name} — ${en.batch_name}`,
+                }))}
+              />
             </div>
 
             {activeEnrollment && (
@@ -367,55 +366,49 @@ export default function FeeEntryListPage() {
 
             {(actionMode === "ADD" || actionMode === "REFUND") && (
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">
+                <div className="space-y-1.5">
+                  <Label>
                     {actionMode === "REFUND" ? "Refund Amount" : "Paying Amount"} (
                     {currency}) *
-                  </label>
-                  <input
+                  </Label>
+                  <Input
                     type="number"
                     step="0.01"
                     min="0.01"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Payment Method</label>
-                  <select
+                <div className="space-y-1.5">
+                  <Label>Payment Method</Label>
+                  <AppSelect
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    {(activeEnrollment?.allowed_payment_methods ?? ["cash"]).map(
-                      (m) => (
-                        <option key={m} value={m}>
-                          {m.toUpperCase()}
-                        </option>
-                      )
-                    )}
-                  </select>
+                    onValueChange={setPaymentMethod}
+                    options={(
+                      activeEnrollment?.allowed_payment_methods ?? ["cash"]
+                    ).map((m) => ({
+                      value: m,
+                      label: m.toUpperCase(),
+                    }))}
+                  />
                 </div>
                 {actionMode === "REFUND" && (
-                  <div className="space-y-1 sm:col-span-2">
-                    <label className="text-xs font-medium">Refund Reason *</label>
-                    <input
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>Refund Reason *</Label>
+                    <Input
                       required
                       value={refundReason}
                       onChange={(e) => setRefundReason(e.target.value)}
                       placeholder="Explain reason for refund..."
-                      className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                     />
                   </div>
                 )}
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-xs font-medium">Notes</label>
-                  <input
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label>Notes</Label>
+                  <Input
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
               </div>

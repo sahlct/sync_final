@@ -2,6 +2,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
 
 export async function GET(
   req: Request,
@@ -53,7 +57,7 @@ export async function GET(
 }
 
 const sendMessageSchema = z.object({
-  message: z.string().min(1, "Message cannot be empty"),
+  message: z.string().optional().default(""),
   attachment_url: z.string().optional().nullable(),
 });
 
@@ -68,9 +72,14 @@ export async function POST(
       allowedPortals: ["ADMIN", "COACH", "STUDENT", "PARENT"],
     });
 
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = sendMessageSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
+
+    const textMessage = parsed.data.message.trim();
+    if (!textMessage && !pendingFile && !parsed.data.attachment_url) {
+      return fail("Message or attachment cannot be empty", 422);
+    }
 
     const thread = await prisma.chatThread.findFirst({
       where: { id: threadId, tenant_id: ctx.tenant!.id },
@@ -82,6 +91,14 @@ export async function POST(
     if (!isParticipant && ctx.activePortal !== "ADMIN") {
       return fail("Not authorized to send messages in this thread", 403);
     }
+
+    const uploadedAttachment = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "chat",
+        })
+      : undefined;
 
     const msg = await prisma.$transaction(async (tx) => {
       if (!isParticipant) {
@@ -103,8 +120,8 @@ export async function POST(
           tenant_id: ctx.tenant!.id,
           thread_id: threadId,
           sender_id: ctx.user.id,
-          message: parsed.data.message.trim(),
-          attachment_url: parsed.data.attachment_url || null,
+          message: textMessage || (uploadedAttachment ? "Shared an attachment" : ""),
+          attachment_url: uploadedAttachment ?? (parsed.data.attachment_url || null),
           sent_at: new Date(),
           status: 1,
           created_by: ctx.user.id,

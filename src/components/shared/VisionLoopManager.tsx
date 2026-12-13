@@ -12,6 +12,11 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatTenantDateTime } from "@/lib/timezone";
 
 interface MeetingRow {
@@ -242,74 +247,67 @@ export function VisionLoopManager() {
         isSubmitting={createMutation.isPending}
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Assign Batch *</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label>Assign Batch *</Label>
+            <AppSelect
               value={form.batch_id}
-              onChange={(e) => setForm((f) => ({ ...f, batch_id: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Batch</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm((f) => ({ ...f, batch_id: val }))}
+              options={[
+                { value: "", label: "Select Batch" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: b.batch_name,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Meeting Title *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Meeting Title *</Label>
+            <Input
               required
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               placeholder="e.g. Tactical Video Analysis & Parent Review"
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Start Time *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Start Time *</Label>
+              <Input
                 type="datetime-local"
                 required
                 value={form.scheduled_start}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, scheduled_start: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">End Time</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>End Time</Label>
+              <Input
                 type="datetime-local"
                 value={form.scheduled_end}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, scheduled_end: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Agenda / Description</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Agenda / Description</Label>
+            <Textarea
               rows={2}
               value={form.description}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </div>
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-border bg-background p-3 text-xs font-semibold">
-            <input
-              type="checkbox"
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-input bg-background p-3 text-xs font-semibold">
+            <Checkbox
               checked={form.allow_parents}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, allow_parents: e.target.checked }))
+              onCheckedChange={(checked) =>
+                setForm((f) => ({ ...f, allow_parents: Boolean(checked) }))
               }
             />
             Allow Parents of enrolled students to join this meeting

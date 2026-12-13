@@ -9,6 +9,16 @@ import { useAuth } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatsCard } from "@/components/ui/StatsCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { formatMoney, formatTenantDateOnly } from "@/lib/timezone";
 
 interface CoachDetailResponse {
@@ -77,30 +87,31 @@ export default function SingleCoachPaymentDetailPage() {
         backHref={`/${tenant}/admin/batches/payment-history`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <input
+            <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-card px-3 text-xs"
+              className="h-9 w-auto text-xs"
             />
             <span className="text-xs text-muted-foreground">to</span>
-            <input
+            <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-card px-3 text-xs"
+              className="h-9 w-auto text-xs"
             />
             {(startDate || endDate) && (
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   setStartDate("");
                   setEndDate("");
                 }}
-                className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-medium hover:bg-muted"
               >
                 Reset
-              </button>
+              </Button>
             )}
           </div>
         }
@@ -131,50 +142,48 @@ export default function SingleCoachPaymentDetailPage() {
 
       <div className="rounded-2xl border border-border bg-card p-5">
         <h2 className="mb-4 text-base font-bold">Classes in Date Range</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs uppercase text-muted-foreground">
-                <th className="py-2.5 pr-4">Sl. No</th>
-                <th className="py-2.5 pr-4">Date</th>
-                <th className="py-2.5 pr-4">Class</th>
-                <th className="py-2.5 pr-4">Course / Batch</th>
-                <th className="py-2.5 pr-4">Time</th>
-                <th className="py-2.5">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data.classes.map((cls, idx) => (
-                <tr key={cls.id}>
-                  <td className="py-3 pr-4 font-mono text-xs">{idx + 1}</td>
-                  <td className="py-3 pr-4 text-xs">
-                    {formatTenantDateOnly(cls.schedule_date, tz)}
-                  </td>
-                  <td className="py-3 pr-4 font-medium">{cls.title}</td>
-                  <td className="py-3 pr-4 text-xs text-muted-foreground">
-                    {cls.course.course_name} • {cls.batch.batch_name}
-                  </td>
-                  <td className="py-3 pr-4 font-mono text-xs">
-                    {cls.start_time} – {cls.end_time}
-                  </td>
-                  <td className="py-3">
-                    <StatusBadge value={cls.session_status} />
-                  </td>
-                </tr>
-              ))}
-              {data.classes.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-8 text-center text-xs text-muted-foreground"
-                  >
-                    No classes found in the selected date range.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Sl. No</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Class</TableHead>
+              <TableHead>Course / Batch</TableHead>
+              <TableHead>Time</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.classes.map((cls, idx) => (
+              <TableRow key={cls.id}>
+                <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
+                <TableCell className="text-xs">
+                  {formatTenantDateOnly(cls.schedule_date, tz)}
+                </TableCell>
+                <TableCell className="font-medium">{cls.title}</TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {cls.course.course_name} • {cls.batch.batch_name}
+                </TableCell>
+                <TableCell className="font-mono text-xs">
+                  {cls.start_time} – {cls.end_time}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge value={cls.session_status} />
+                </TableCell>
+              </TableRow>
+            ))}
+            {data.classes.length === 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={6}
+                  className="py-8 text-center text-xs text-muted-foreground"
+                >
+                  No classes found in the selected date range.
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

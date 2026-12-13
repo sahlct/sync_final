@@ -11,6 +11,10 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatTenantDateOnly } from "@/lib/timezone";
 
 interface ScheduleRow {
@@ -300,52 +304,53 @@ export default function SchedulesPage() {
         }}
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={courseFilter}
-              onChange={(e) => {
-                setCourseFilter(e.target.value);
+              onValueChange={(val) => {
+                setCourseFilter(val);
                 setBatchFilter("");
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Courses</option>
-              {(coursesRes?.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.course_name}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Courses" },
+                ...(coursesRes?.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.course_name,
+                })),
+              ]}
+              className="w-44"
+            />
+            <AppSelect
               value={batchFilter}
-              onChange={(e) => {
-                setBatchFilter(e.target.value);
+              onValueChange={(val) => {
+                setBatchFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Batches</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "All Batches" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: b.batch_name,
+                })),
+              ]}
+              className="w-44"
+            />
           </div>
         }
         actions={
           <div className="flex flex-wrap gap-2">
             {batchFilter && (
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 disabled={generateMutation.isPending}
                 onClick={() => generateMutation.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs font-semibold text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-400"
+                className="border-indigo-500/30 bg-indigo-500/10 text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-400"
               >
                 <Sparkles className="h-4 w-4" /> Auto-Generate Timetable
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="button"
               onClick={() => {
                 setModalMode("create");
@@ -357,10 +362,9 @@ export default function SchedulesPage() {
                 });
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
             >
               <Plus className="h-4 w-4" /> Assign Class Schedule
-            </button>
+            </Button>
           </div>
         }
         page={page}
@@ -386,126 +390,119 @@ export default function SchedulesPage() {
         isSubmitting={saveMutation.isPending}
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Batch *</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label>Batch *</Label>
+            <AppSelect
               disabled={modalMode === "edit"}
               value={form.batch_id}
-              onChange={(e) => {
-                const chosen = batchesRes?.data?.find((b) => b.id === e.target.value);
+              onValueChange={(val) => {
+                const chosen = batchesRes?.data?.find((b) => b.id === val);
                 setForm((f) => ({
                   ...f,
-                  batch_id: e.target.value,
+                  batch_id: val,
                   course_id: chosen?.course_id ?? f.course_id,
                 }));
               }}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Batch</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Select Batch" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: b.batch_name,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Syllabus Topic</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Syllabus Topic</Label>
+            <AppSelect
               value={form.syllabus_id}
-              onChange={(e) => {
-                const s = syllabusRes?.data?.find((item) => item.id === e.target.value);
+              onValueChange={(val) => {
+                const s = syllabusRes?.data?.find((item) => item.id === val);
                 setForm((f) => ({
                   ...f,
-                  syllabus_id: e.target.value,
+                  syllabus_id: val,
                   title: f.title || (s ? s.title : ""),
                 }));
               }}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Optional Syllabus Unit</option>
-              {(syllabusRes?.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  #{s.order_index} — {s.title}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Optional Syllabus Unit" },
+                ...(syllabusRes?.data ?? []).map((s) => ({
+                  value: s.id,
+                  label: `#${s.order_index} — ${s.title}`,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium">Class Title *</label>
-            <input
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Class Title *</Label>
+            <Input
               required
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Assigned Coach</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Assigned Coach</Label>
+            <AppSelect
               value={form.coach_id}
-              onChange={(e) => setForm((f) => ({ ...f, coach_id: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Coach</option>
-              {(coachesRes?.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.coach_name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm((f) => ({ ...f, coach_id: val }))}
+              options={[
+                { value: "", label: "Select Coach" },
+                ...(coachesRes?.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.coach_name,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Venue</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Venue</Label>
+            <AppSelect
               value={form.venue_id}
-              onChange={(e) => setForm((f) => ({ ...f, venue_id: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Default Batch Venue</option>
-              {(venuesRes?.data ?? []).map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.venue_name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm((f) => ({ ...f, venue_id: val }))}
+              options={[
+                { value: "", label: "Default Batch Venue" },
+                ...(venuesRes?.data ?? []).map((v) => ({
+                  value: v.id,
+                  label: v.venue_name,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Date *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Date *</Label>
+            <Input
               type="date"
               required
               value={form.schedule_date}
               onChange={(e) =>
                 setForm((f) => ({ ...f, schedule_date: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Start Time *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Start Time *</Label>
+              <Input
                 type="time"
                 required
                 value={form.start_time}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, start_time: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-2 text-sm"
+                className="px-2"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">End Time *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>End Time *</Label>
+              <Input
                 type="time"
                 required
                 value={form.end_time}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, end_time: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-2 text-sm"
+                className="px-2"
               />
             </div>
           </div>

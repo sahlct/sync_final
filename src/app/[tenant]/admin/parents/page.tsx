@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Eye, Plus, Trash2 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -14,6 +14,11 @@ import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 
 interface ParentRow {
   id: string;
@@ -57,6 +62,7 @@ export default function ParentsPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_PARENT);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ParentRow | null>(null);
 
   const { data: studentsRes } = useQuery({
@@ -77,15 +83,15 @@ export default function ParentsPage() {
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/parents`, {
-          method: "POST",
-          body: JSON.stringify(form),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/parents/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(form),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/parents`
+            : `/api/tenant/${tenant}/admin/parents/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload: form,
+        file: photoFile,
+        folder: "parents",
       });
     },
     onSuccess: async (res) => {
@@ -94,6 +100,7 @@ export default function ParentsPage() {
         description: res.message,
         variant: "success",
       });
+      setPhotoFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "parents"] });
     },
@@ -183,11 +190,14 @@ export default function ParentsPage() {
           >
             <Eye className="h-4 w-4" />
           </Link>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => {
               setModalMode("edit");
               setEditingId(r.id);
+              setPhotoFile(null);
               setForm({
                 name: r.name,
                 photo: r.photo ?? "",
@@ -203,17 +213,19 @@ export default function ParentsPage() {
               });
               setModalOpen(true);
             }}
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(r)}
-            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -237,18 +249,18 @@ export default function ParentsPage() {
           setPage(1);
         }}
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setModalMode("create");
               setEditingId(null);
+              setPhotoFile(null);
               setForm(EMPTY_PARENT);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Parent
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -277,98 +289,92 @@ export default function ParentsPage() {
           <ImageUploadField
             label="Parent Photo"
             value={form.photo}
-            folder="parents"
+            file={photoFile}
             onChange={(url) => setForm((f) => ({ ...f, photo: url }))}
+            onFileChange={setPhotoFile}
           />
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Name *</Label>
+              <Input
                 required
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Email *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Email *</Label>
+              <Input
                 type="email"
                 required
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Contact No *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Contact No *</Label>
+              <Input
                 required
                 value={form.contact_no}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, contact_no: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">DOB</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>DOB</Label>
+              <Input
                 type="date"
                 value={form.dob}
                 onChange={(e) => setForm((f) => ({ ...f, dob: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Gender</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Gender</Label>
+              <AppSelect
                 value={form.gender}
-                onChange={(e) => setForm((f) => ({ ...f, gender: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="Female">Female</option>
-                <option value="Male">Male</option>
-                <option value="Other">Other</option>
-              </select>
+                onValueChange={(val) => setForm((f) => ({ ...f, gender: val }))}
+                options={[
+                  { value: "Female", label: "Female" },
+                  { value: "Male", label: "Male" },
+                  { value: "Other", label: "Other" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">
+            <div className="space-y-1.5">
+              <Label>
                 {modalMode === "create" ? "Password *" : "New Password (optional)"}
-              </label>
-              <input
+              </Label>
+              <Input
                 type="password"
                 required={modalMode === "create"}
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Relationship</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Relationship</Label>
+              <Input
                 value={form.relationship}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, relationship: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium">Address</label>
-              <input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Address</Label>
+              <Input
                 value={form.address}
                 onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium">
+            <Label className="block">
               Children Connection (Select Students)
-            </label>
-            <div className="grid max-h-48 gap-2 overflow-y-auto rounded-xl border border-border bg-background p-3 sm:grid-cols-2">
+            </Label>
+            <div className="grid max-h-48 gap-2 overflow-y-auto rounded-xl border border-input bg-background p-3 sm:grid-cols-2">
               {(studentsRes?.data ?? []).map((st) => {
                 const checked = form.children_ids.includes(st.id);
                 return (
@@ -376,10 +382,9 @@ export default function ParentsPage() {
                     key={st.id}
                     className="flex cursor-pointer items-center gap-2 text-xs"
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={checked}
-                      onChange={() =>
+                      onCheckedChange={() =>
                         setForm((f) => ({
                           ...f,
                           children_ids: checked

@@ -8,6 +8,10 @@ import {
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
 import {
+  parseRequestWithFile,
+  uploadPendingFileToCloudinary,
+} from "@/lib/request-upload";
+import {
   generateScheduleSessionsFromPatterns,
   type PatternTimeSlot,
 } from "@/lib/schedule-generator";
@@ -128,7 +132,7 @@ export async function POST(
       allowedPortals: ["ADMIN"],
       requiredPermission: "admin.batches.create",
     });
-    const body = await req.json();
+    const { body, pendingFile, folderHint } = await parseRequestWithFile(req);
     const parsed = batchSchema.safeParse(body);
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
@@ -139,6 +143,14 @@ export async function POST(
       where: { id: d.course_id, tenant_id: tenantId },
     });
     if (!course) return fail("Selected course not found", 404);
+
+    const uploadedImage = pendingFile
+      ? await uploadPendingFileToCloudinary({
+          file: pendingFile,
+          tenantSlug: ctx.tenant!.slug,
+          folder: folderHint || "batches",
+        })
+      : undefined;
 
     // Enforce Single type batch strength = 1
     const resolvedStrength = d.batch_type === "SINGLE" ? 1 : Math.max(1, d.strength);
@@ -159,7 +171,7 @@ export async function POST(
           visibility: d.visibility,
           strength: resolvedStrength,
           description: d.description || null,
-          batch_image: d.batch_image || null,
+          batch_image: uploadedImage ?? (d.batch_image || null),
           start_date: d.start_date ? new Date(d.start_date) : null,
           end_date: d.end_date ? new Date(d.end_date) : null,
           class_count: d.class_count,

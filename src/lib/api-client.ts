@@ -46,6 +46,32 @@ export async function apiRequest<T>(
   return json;
 }
 
+export async function apiSubmitWithFile<T>(params: {
+  url: string;
+  method: "POST" | "PUT" | "PATCH";
+  payload: Record<string, unknown>;
+  file: File | null;
+  folder: string;
+}): Promise<ApiEnvelope<T>> {
+  const { url, method, payload, file, folder } = params;
+  if (!file) {
+    return apiRequest<T>(url, {
+      method,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  const fd = new FormData();
+  fd.append("payload", JSON.stringify(payload));
+  fd.append("file", file);
+  fd.append("folder", folder);
+
+  return apiRequest<T>(url, {
+    method,
+    body: fd,
+  });
+}
+
 export function buildQueryString(
   params: Record<string, string | number | boolean | undefined | null>
 ): string {

@@ -11,6 +11,10 @@ import { StatsCard } from "@/components/ui/StatsCard";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { formatMoney, formatTenantDateTime } from "@/lib/timezone";
 
 interface StatementRow {
@@ -197,57 +201,55 @@ export default function DailyStatementPage() {
         }}
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={entryType}
-              onChange={(e) => {
-                setEntryType(e.target.value);
+              onValueChange={(val) => {
+                setEntryType(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">Income &amp; Expense</option>
-              <option value="INCOME">Income Only</option>
-              <option value="EXPENSE">Expense Only</option>
-            </select>
-            <select
+              options={[
+                { value: "", label: "Income & Expense" },
+                { value: "INCOME", label: "Income Only" },
+                { value: "EXPENSE", label: "Expense Only" },
+              ]}
+              className="w-44"
+            />
+            <AppSelect
               value={category}
-              onChange={(e) => {
-                setCategory(e.target.value);
+              onValueChange={(val) => {
+                setCategory(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Categories</option>
-              {[
-                "FEE_COLLECTION",
-                "FEE_REFUND",
-                "COACH_PAYOUT",
-                "VENUE_RENT",
-                "EQUIPMENT",
-                "UTILITIES",
-                "OTHER",
-              ].map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-            <input
+              options={[
+                { value: "", label: "All Categories" },
+                ...[
+                  "FEE_COLLECTION",
+                  "FEE_REFUND",
+                  "COACH_PAYOUT",
+                  "VENUE_RENT",
+                  "EQUIPMENT",
+                  "UTILITIES",
+                  "OTHER",
+                ].map((cat) => ({ value: cat, label: cat })),
+              ]}
+              className="w-44"
+            />
+            <Input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs"
+              className="h-9 w-auto px-2.5 text-xs"
             />
-            <input
+            <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-9 rounded-xl border border-border bg-background px-2.5 text-xs"
+              className="h-9 w-auto px-2.5 text-xs"
             />
           </div>
         }
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setForm({
@@ -260,10 +262,9 @@ export default function DailyStatementPage() {
               });
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Income / Expense
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -288,78 +289,70 @@ export default function DailyStatementPage() {
         isSubmitting={createMutation.isPending}
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Entry Type *</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Entry Type *</Label>
+            <AppSelect
               value={form.entry_type}
-              onChange={(e) =>
+              onValueChange={(val) =>
                 setForm((f) => ({
                   ...f,
-                  entry_type: e.target.value as "INCOME" | "EXPENSE",
+                  entry_type: val as "INCOME" | "EXPENSE",
                 }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="INCOME">INCOME</option>
-              <option value="EXPENSE">EXPENSE</option>
-            </select>
+              options={[
+                { value: "INCOME", label: "INCOME" },
+                { value: "EXPENSE", label: "EXPENSE" },
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Category *</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Category *</Label>
+            <AppSelect
               value={form.category}
-              onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              {[
+              onValueChange={(val) => setForm((f) => ({ ...f, category: val }))}
+              options={[
                 "VENUE_RENT",
                 "EQUIPMENT",
                 "UTILITIES",
                 "SPONSORSHIP",
                 "MERCHANDISE",
                 "OTHER",
-              ].map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
+              ].map((cat) => ({ value: cat, label: cat }))}
+            />
           </div>
-          <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium">Title / Description *</label>
-            <input
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Title / Description *</Label>
+            <Input
               required
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Amount ({currency}) *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Amount ({currency}) *</Label>
+            <Input
               type="number"
               step="0.01"
               min="0.01"
               required
               value={form.amount}
               onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Payment Method</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Payment Method</Label>
+            <AppSelect
               value={form.payment_method}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, payment_method: e.target.value }))
+              onValueChange={(val) =>
+                setForm((f) => ({ ...f, payment_method: val }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-              <option value="emailmoney">Email Money</option>
-            </select>
+              options={[
+                { value: "cash", label: "Cash" },
+                { value: "upi", label: "UPI" },
+                { value: "card", label: "Card" },
+                { value: "emailmoney", label: "Email Money" },
+              ]}
+            />
           </div>
         </div>
       </FormModal>

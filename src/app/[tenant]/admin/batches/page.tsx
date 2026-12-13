@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Eye, Plus, Trash2, UserPlus, X } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -13,6 +13,12 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/timezone";
 
 interface PatternTimeRow {
@@ -139,6 +145,7 @@ export default function BatchesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState(1);
   const [form, setForm] = useState(EMPTY_BATCH);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BatchRecord | null>(null);
 
   // Single-batch sell modal state
@@ -215,15 +222,15 @@ export default function BatchesPage() {
         overall_price: Number(form.overall_price || 0),
         offer_price: form.offer_price ? Number(form.offer_price) : null,
       };
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/batches`, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/batches/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/batches`
+            : `/api/tenant/${tenant}/admin/batches/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload,
+        file: imageFile,
+        folder: "batches",
       });
     },
     onSuccess: async (res) => {
@@ -232,6 +239,7 @@ export default function BatchesPage() {
         description: res.message,
         variant: "success",
       });
+      setImageFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "batches"] });
     },
@@ -291,6 +299,7 @@ export default function BatchesPage() {
     setModalMode("create");
     setEditingId(null);
     setActiveSection(1);
+    setImageFile(null);
     setForm({
       ...EMPTY_BATCH,
       course_id: coursesRes?.data?.[0]?.id ?? "",
@@ -303,6 +312,7 @@ export default function BatchesPage() {
     setModalMode("edit");
     setEditingId(b.id);
     setActiveSection(1);
+    setImageFile(null);
     setForm({
       batch_name: b.batch_name,
       course_id: b.course_id,
@@ -417,8 +427,10 @@ export default function BatchesPage() {
       render: (r) => (
         <div className="flex items-center justify-end gap-1">
           {r.batch_type === "SINGLE" && (
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               onClick={() => {
                 setSellTarget(r);
                 setSellForm({
@@ -450,10 +462,10 @@ export default function BatchesPage() {
                 });
               }}
               title="Sell Custom 1-on-1 to Student"
-              className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-500/10"
+              className="h-8 w-8 text-amber-600 hover:bg-amber-500/10"
             >
               <UserPlus className="h-4 w-4" />
-            </button>
+            </Button>
           )}
           <Link
             href={`/${tenant}/admin/batches/${r.id}`}
@@ -462,22 +474,26 @@ export default function BatchesPage() {
           >
             <Eye className="h-4 w-4" />
           </Link>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => openEdit(r)}
             title="Edit batch"
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(r)}
             title="Delete batch"
-            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -502,43 +518,40 @@ export default function BatchesPage() {
         }}
         filters={
           <div className="flex flex-wrap gap-2">
-            <select
+            <AppSelect
               value={courseFilter}
-              onChange={(e) => {
-                setCourseFilter(e.target.value);
+              onValueChange={(val) => {
+                setCourseFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">All Courses</option>
-              {(coursesRes?.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.course_name}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: "", label: "All Courses" },
+                ...(coursesRes?.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.course_name,
+                })),
+              ]}
+              className="w-44"
+            />
+            <AppSelect
               value={typeFilter}
-              onChange={(e) => {
-                setTypeFilter(e.target.value);
+              onValueChange={(val) => {
+                setTypeFilter(val);
                 setPage(1);
               }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-            >
-              <option value="">Group &amp; Single</option>
-              <option value="GROUP">Group</option>
-              <option value="SINGLE">Single (1-on-1)</option>
-            </select>
+              options={[
+                { value: "", label: "Group & Single" },
+                { value: "GROUP", label: "Group" },
+                { value: "SINGLE", label: "Single (1-on-1)" },
+              ]}
+              className="w-40"
+            />
           </div>
         }
         actions={
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
+          <Button type="button" onClick={openCreate}>
             <Plus className="h-4 w-4" /> Create Batch
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -574,18 +587,15 @@ export default function BatchesPage() {
               { id: 4, label: "4. Facility / Venue" },
               { id: 5, label: "5. Fee Setup & Gateways" },
             ].map((sec) => (
-              <button
+              <Button
                 key={sec.id}
                 type="button"
+                size="sm"
+                variant={activeSection === sec.id ? "default" : "secondary"}
                 onClick={() => setActiveSection(sec.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                  activeSection === sec.id
-                    ? "bg-indigo-600 text-white"
-                    : "bg-muted text-muted-foreground hover:text-foreground"
-                }`}
               >
                 {sec.label}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -595,105 +605,99 @@ export default function BatchesPage() {
               <ImageUploadField
                 label="Batch Image"
                 value={form.batch_image}
-                folder="batches"
+                file={imageFile}
                 onChange={(url) => setForm((f) => ({ ...f, batch_image: url }))}
+                onFileChange={setImageFile}
               />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Batch Name *</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Batch Name *</Label>
+                  <Input
                     required
                     value={form.batch_name}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, batch_name: e.target.value }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Course *</label>
-                  <select
-                    required
+                <div className="space-y-1.5">
+                  <Label>Course *</Label>
+                  <AppSelect
                     value={form.course_id}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, course_id: e.target.value }))
+                    onValueChange={(val) =>
+                      setForm((f) => ({ ...f, course_id: val }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    <option value="">Select Course</option>
-                    {(coursesRes?.data ?? []).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.course_name}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Select Course"
+                    options={[
+                      { value: "", label: "Select Course" },
+                      ...(coursesRes?.data ?? []).map((c) => ({
+                        value: c.id,
+                        label: c.course_name,
+                      })),
+                    ]}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Batch Type *</label>
-                  <select
+                <div className="space-y-1.5">
+                  <Label>Batch Type *</Label>
+                  <AppSelect
                     value={form.batch_type}
-                    onChange={(e) => {
-                      const val = e.target.value as "GROUP" | "SINGLE";
+                    onValueChange={(val) => {
+                      const next = val as "GROUP" | "SINGLE";
                       setForm((f) => ({
                         ...f,
-                        batch_type: val,
-                        strength: val === "SINGLE" ? 1 : f.strength || 15,
+                        batch_type: next,
+                        strength: next === "SINGLE" ? 1 : f.strength || 15,
                       }));
                     }}
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    <option value="GROUP">Group Batch</option>
-                    <option value="SINGLE">Single (1-on-1, Strength 1)</option>
-                  </select>
+                    options={[
+                      { value: "GROUP", label: "Group Batch" },
+                      { value: "SINGLE", label: "Single (1-on-1, Strength 1)" },
+                    ]}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Skill Level</label>
-                  <select
+                <div className="space-y-1.5">
+                  <Label>Skill Level</Label>
+                  <AppSelect
                     value={form.skill_level}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, skill_level: e.target.value }))
+                    onValueChange={(val) =>
+                      setForm((f) => ({ ...f, skill_level: val }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    {["BEGINNER", "INTERMEDIATE", "ADVANCED", "PRO"].map((l) => (
-                      <option key={l} value={l}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
+                    options={["BEGINNER", "INTERMEDIATE", "ADVANCED", "PRO"].map(
+                      (l) => ({ value: l, label: l })
+                    )}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Age Group</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Age Group</Label>
+                  <Input
                     value={form.age_group}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, age_group: e.target.value }))
                     }
                     placeholder="e.g. U-14, Adults"
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Visibility</label>
-                  <select
+                <div className="space-y-1.5">
+                  <Label>Visibility</Label>
+                  <AppSelect
                     value={form.visibility}
-                    onChange={(e) =>
+                    onValueChange={(val) =>
                       setForm((f) => ({
                         ...f,
-                        visibility: e.target.value as "PUBLIC" | "PRIVATE",
+                        visibility: val as "PUBLIC" | "PRIVATE",
                       }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    <option value="PUBLIC">PUBLIC</option>
-                    <option value="PRIVATE">PRIVATE</option>
-                  </select>
+                    options={[
+                      { value: "PUBLIC", label: "PUBLIC" },
+                      { value: "PRIVATE", label: "PRIVATE" },
+                    ]}
+                  />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">
+                <div className="space-y-1.5">
+                  <Label>
                     Strength (Seats) {form.batch_type === "SINGLE" ? "(Locked to 1)" : ""}
-                  </label>
-                  <input
+                  </Label>
+                  <Input
                     type="number"
                     min={1}
                     disabled={form.batch_type === "SINGLE"}
@@ -701,32 +705,30 @@ export default function BatchesPage() {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, strength: Number(e.target.value) }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm disabled:opacity-60"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Status</label>
-                  <select
-                    value={form.status}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, status: Number(e.target.value) }))
+                <div className="space-y-1.5">
+                  <Label>Status</Label>
+                  <AppSelect
+                    value={String(form.status)}
+                    onValueChange={(val) =>
+                      setForm((f) => ({ ...f, status: Number(val) }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-                  >
-                    <option value={1}>Active (1)</option>
-                    <option value={0}>Inactive (0)</option>
-                  </select>
+                    options={[
+                      { value: "1", label: "Active" },
+                      { value: "0", label: "Inactive" },
+                    ]}
+                  />
                 </div>
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Description</label>
-                <textarea
+              <div className="space-y-1.5">
+                <Label>Description</Label>
+                <Textarea
                   rows={2}
                   value={form.description}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, description: e.target.value }))
                   }
-                  className="w-full rounded-xl border border-border bg-background p-3 text-sm"
                 />
               </div>
             </div>
@@ -736,79 +738,73 @@ export default function BatchesPage() {
           {activeSection === 2 && (
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Start Date</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Start Date</Label>
+                  <Input
                     type="date"
                     value={form.start_date}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, start_date: e.target.value }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">End Date</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>End Date</Label>
+                  <Input
                     type="date"
                     value={form.end_date}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, end_date: e.target.value }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Class Count</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Class Count</Label>
+                  <Input
                     type="number"
                     min={0}
                     value={form.class_count}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, class_count: Number(e.target.value) }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Default Duration (mins)</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Default Duration (mins)</Label>
+                  <Input
                     type="number"
                     min={5}
                     value={form.duration}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, duration: Number(e.target.value) }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-medium">
+                <Label className="block">
                   Class Patterns (Multiple selectable)
-                </label>
+                </Label>
                 <div className="flex flex-wrap gap-2">
                   {["daily", "weekly", "monthly", "custom"].map((pat) => {
                     const active = form.class_pattern.includes(pat);
                     return (
-                      <button
+                      <Button
                         key={pat}
                         type="button"
+                        size="sm"
+                        variant={active ? "default" : "outline"}
                         onClick={() =>
                           setForm((f) => ({
                             ...f,
                             class_pattern: toggleArrayVal(f.class_pattern, pat),
                           }))
                         }
-                        className={`rounded-xl border px-3 py-1.5 text-xs font-semibold capitalize ${
-                          active
-                            ? "border-indigo-600 bg-indigo-600 text-white"
-                            : "border-border bg-background text-foreground"
-                        }`}
+                        className="capitalize"
                       >
                         {pat}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -816,9 +812,11 @@ export default function BatchesPage() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium">Pattern Times</label>
-                  <button
+                  <Label>Pattern Times</Label>
+                  <Button
                     type="button"
+                    size="sm"
+                    variant="secondary"
                     onClick={() =>
                       setForm((f) => ({
                         ...f,
@@ -834,10 +832,10 @@ export default function BatchesPage() {
                         ],
                       }))
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-600"
+                    className="h-7 bg-indigo-500/10 px-2.5 text-indigo-600 hover:bg-indigo-500/20"
                   >
                     <Plus className="h-3.5 w-3.5" /> Add Time Slot
-                  </button>
+                  </Button>
                 </div>
 
                 <div className="space-y-2">
@@ -846,22 +844,20 @@ export default function BatchesPage() {
                       key={idx}
                       className="grid items-center gap-2 rounded-xl border border-border bg-background p-2.5 sm:grid-cols-6"
                     >
-                      <select
+                      <AppSelect
                         value={pt.pattern}
-                        onChange={(e) => {
+                        onValueChange={(val) => {
                           const next = [...form.pattern_times];
-                          next[idx] = { ...pt, pattern: e.target.value };
+                          next[idx] = { ...pt, pattern: val };
                           setForm((f) => ({ ...f, pattern_times: next }));
                         }}
-                        className="h-8 rounded-lg border border-border bg-card px-2 text-xs"
-                      >
-                        {["daily", "weekly", "monthly", "custom"].map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                      <input
+                        options={["daily", "weekly", "monthly", "custom"].map((p) => ({
+                          value: p,
+                          label: p,
+                        }))}
+                        className="h-8 text-xs"
+                      />
+                      <Input
                         value={pt.day}
                         placeholder="Day (e.g. Monday or 15)"
                         onChange={(e) => {
@@ -869,9 +865,9 @@ export default function BatchesPage() {
                           next[idx] = { ...pt, day: e.target.value };
                           setForm((f) => ({ ...f, pattern_times: next }));
                         }}
-                        className="h-8 rounded-lg border border-border bg-card px-2 text-xs"
+                        className="h-8 rounded-lg bg-card px-2 text-xs"
                       />
-                      <input
+                      <Input
                         type="time"
                         value={pt.start_time}
                         onChange={(e) => {
@@ -879,9 +875,9 @@ export default function BatchesPage() {
                           next[idx] = { ...pt, start_time: e.target.value };
                           setForm((f) => ({ ...f, pattern_times: next }));
                         }}
-                        className="h-8 rounded-lg border border-border bg-card px-2 text-xs"
+                        className="h-8 rounded-lg bg-card px-2 text-xs"
                       />
-                      <input
+                      <Input
                         type="time"
                         value={pt.end_time}
                         onChange={(e) => {
@@ -889,9 +885,9 @@ export default function BatchesPage() {
                           next[idx] = { ...pt, end_time: e.target.value };
                           setForm((f) => ({ ...f, pattern_times: next }));
                         }}
-                        className="h-8 rounded-lg border border-border bg-card px-2 text-xs"
+                        className="h-8 rounded-lg bg-card px-2 text-xs"
                       />
-                      <input
+                      <Input
                         type="number"
                         value={pt.duration}
                         onChange={(e) => {
@@ -899,37 +895,37 @@ export default function BatchesPage() {
                           next[idx] = { ...pt, duration: Number(e.target.value) };
                           setForm((f) => ({ ...f, pattern_times: next }));
                         }}
-                        className="h-8 rounded-lg border border-border bg-card px-2 text-xs"
+                        className="h-8 rounded-lg bg-card px-2 text-xs"
                       />
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() =>
                           setForm((f) => ({
                             ...f,
                             pattern_times: f.pattern_times.filter((_, i) => i !== idx),
                           }))
                         }
-                        className="inline-flex h-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-500/10"
+                        className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
                       >
                         <X className="h-4 w-4" />
-                      </button>
+                      </Button>
                     </div>
                   ))}
                 </div>
               </div>
 
               {modalMode === "create" && (
-                <label className="flex items-center gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
+                  <Checkbox
                     checked={form.auto_generate_schedules}
-                    onChange={(e) =>
+                    onCheckedChange={(checked) =>
                       setForm((f) => ({
                         ...f,
-                        auto_generate_schedules: e.target.checked,
+                        auto_generate_schedules: Boolean(checked),
                       }))
                     }
-                    className="h-4 w-4 rounded border-border"
                   />
                   Automatically generate timetable class schedule days on create
                 </label>
@@ -955,10 +951,9 @@ export default function BatchesPage() {
                           : "border-border bg-background"
                       }`}
                     >
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={checked}
-                        onChange={() =>
+                        onCheckedChange={() =>
                           setForm((f) => ({
                             ...f,
                             coach_ids: toggleArrayVal(f.coach_ids, coach.id),
@@ -976,21 +971,20 @@ export default function BatchesPage() {
           {/* Section 4: Facility / Venue */}
           {activeSection === 4 && (
             <div className="space-y-3">
-              <label className="block text-xs font-medium">
+              <Label className="block">
                 Select Training Facility / Venue
-              </label>
-              <select
+              </Label>
+              <AppSelect
                 value={form.venue_id}
-                onChange={(e) => setForm((f) => ({ ...f, venue_id: e.target.value }))}
-                className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="">No specific venue (Online / TBD)</option>
-                {(venuesRes?.data ?? []).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.venue_name} ({v.venue_type})
-                  </option>
-                ))}
-              </select>
+                onValueChange={(val) => setForm((f) => ({ ...f, venue_id: val }))}
+                options={[
+                  { value: "", label: "No specific venue (Online / TBD)" },
+                  ...(venuesRes?.data ?? []).map((v) => ({
+                    value: v.id,
+                    label: `${v.venue_name} (${v.venue_type})`,
+                  })),
+                ]}
+              />
             </div>
           )}
 
@@ -998,9 +992,9 @@ export default function BatchesPage() {
           {activeSection === 5 && (
             <div className="space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Overall Price ({currency})</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Overall Price ({currency})</Label>
+                  <Input
                     type="number"
                     min={0}
                     step="0.01"
@@ -1008,12 +1002,11 @@ export default function BatchesPage() {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, overall_price: e.target.value }))
                     }
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium">Offer Price ({currency})</label>
-                  <input
+                <div className="space-y-1.5">
+                  <Label>Offer Price ({currency})</Label>
+                  <Input
                     type="number"
                     min={0}
                     step="0.01"
@@ -1022,7 +1015,6 @@ export default function BatchesPage() {
                       setForm((f) => ({ ...f, offer_price: e.target.value }))
                     }
                     placeholder="Optional discounted price"
-                    className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
                   />
                 </div>
               </div>
@@ -1035,23 +1027,22 @@ export default function BatchesPage() {
                 <div className="grid gap-3 md:grid-cols-3">
                   {/* Single Plan */}
                   <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-                    <label className="flex items-center gap-2 text-xs font-bold">
-                      <input
-                        type="checkbox"
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                      <Checkbox
                         checked={!!form.fee_plans.single.enabled}
-                        onChange={(e) =>
+                        onCheckedChange={(checked) =>
                           setForm((f) => ({
                             ...f,
                             fee_plans: {
                               ...f.fee_plans,
-                              single: { ...f.fee_plans.single, enabled: e.target.checked },
+                              single: { ...f.fee_plans.single, enabled: Boolean(checked) },
                             },
                           }))
                         }
                       />
                       Single Payment Plan
                     </label>
-                    <input
+                    <Input
                       type="number"
                       placeholder="Price"
                       value={form.fee_plans.single.price}
@@ -1067,29 +1058,30 @@ export default function BatchesPage() {
                           },
                         }))
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs"
+                      className="h-8 rounded-lg px-2 text-xs"
                     />
                     <div className="grid grid-cols-2 gap-1.5">
-                      <select
+                      <AppSelect
                         value={form.fee_plans.single.discount_type}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           setForm((f) => ({
                             ...f,
                             fee_plans: {
                               ...f.fee_plans,
                               single: {
                                 ...f.fee_plans.single,
-                                discount_type: e.target.value as "PERCENTAGE" | "FIXED",
+                                discount_type: val as "PERCENTAGE" | "FIXED",
                               },
                             },
                           }))
                         }
-                        className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
-                      >
-                        <option value="FIXED">Fixed Off</option>
-                        <option value="PERCENTAGE">% Off</option>
-                      </select>
-                      <input
+                        options={[
+                          { value: "FIXED", label: "Fixed Off" },
+                          { value: "PERCENTAGE", label: "% Off" },
+                        ]}
+                        className="h-8 text-xs"
+                      />
+                      <Input
                         type="number"
                         placeholder="Offer"
                         value={form.fee_plans.single.discount_value}
@@ -1105,25 +1097,24 @@ export default function BatchesPage() {
                             },
                           }))
                         }
-                        className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                        className="h-8 rounded-lg px-2 text-xs"
                       />
                     </div>
                   </div>
 
                   {/* Installment Plan */}
                   <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-                    <label className="flex items-center gap-2 text-xs font-bold">
-                      <input
-                        type="checkbox"
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                      <Checkbox
                         checked={!!form.fee_plans.installment.enabled}
-                        onChange={(e) =>
+                        onCheckedChange={(checked) =>
                           setForm((f) => ({
                             ...f,
                             fee_plans: {
                               ...f.fee_plans,
                               installment: {
                                 ...f.fee_plans.installment,
-                                enabled: e.target.checked,
+                                enabled: Boolean(checked),
                               },
                             },
                           }))
@@ -1131,7 +1122,7 @@ export default function BatchesPage() {
                       />
                       Installment Plan
                     </label>
-                    <input
+                    <Input
                       type="number"
                       placeholder="Per installment"
                       value={form.fee_plans.installment.price}
@@ -1147,9 +1138,9 @@ export default function BatchesPage() {
                           },
                         }))
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs"
+                      className="h-8 rounded-lg px-2 text-xs"
                     />
-                    <input
+                    <Input
                       type="number"
                       placeholder="Installment count"
                       value={form.fee_plans.installment.count}
@@ -1165,24 +1156,23 @@ export default function BatchesPage() {
                           },
                         }))
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs"
+                      className="h-8 rounded-lg px-2 text-xs"
                     />
                   </div>
 
                   {/* Subscription Plan */}
                   <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-                    <label className="flex items-center gap-2 text-xs font-bold">
-                      <input
-                        type="checkbox"
+                    <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
+                      <Checkbox
                         checked={!!form.fee_plans.subscription.enabled}
-                        onChange={(e) =>
+                        onCheckedChange={(checked) =>
                           setForm((f) => ({
                             ...f,
                             fee_plans: {
                               ...f.fee_plans,
                               subscription: {
                                 ...f.fee_plans.subscription,
-                                enabled: e.target.checked,
+                                enabled: Boolean(checked),
                               },
                             },
                           }))
@@ -1190,7 +1180,7 @@ export default function BatchesPage() {
                       />
                       Subscription Plan
                     </label>
-                    <input
+                    <Input
                       type="number"
                       placeholder="Recurring price"
                       value={form.fee_plans.subscription.price}
@@ -1206,28 +1196,29 @@ export default function BatchesPage() {
                           },
                         }))
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs"
+                      className="h-8 rounded-lg px-2 text-xs"
                     />
-                    <select
+                    <AppSelect
                       value={form.fee_plans.subscription.interval}
-                      onChange={(e) =>
+                      onValueChange={(val) =>
                         setForm((f) => ({
                           ...f,
                           fee_plans: {
                             ...f.fee_plans,
                             subscription: {
                               ...f.fee_plans.subscription,
-                              interval: e.target.value,
+                              interval: val,
                             },
                           },
                         }))
                       }
-                      className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs"
-                    >
-                      <option value="WEEKLY">WEEKLY</option>
-                      <option value="MONTHLY">MONTHLY</option>
-                      <option value="QUARTERLY">QUARTERLY</option>
-                    </select>
+                      options={[
+                        { value: "WEEKLY", label: "WEEKLY" },
+                        { value: "MONTHLY", label: "MONTHLY" },
+                        { value: "QUARTERLY", label: "QUARTERLY" },
+                      ]}
+                      className="h-8 text-xs"
+                    />
                   </div>
                 </div>
               </div>
@@ -1249,10 +1240,9 @@ export default function BatchesPage() {
                         key={m.id}
                         className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium"
                       >
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           checked={form.allowed_payment_methods.includes(m.id)}
-                          onChange={() =>
+                          onCheckedChange={() =>
                             setForm((f) => ({
                               ...f,
                               allowed_payment_methods: toggleArrayVal(
@@ -1283,18 +1273,17 @@ export default function BatchesPage() {
                         | "stripeconnect"
                         | "zumrails";
                       return (
-                        <label key={g.key} className="flex items-center gap-2 font-medium">
-                          <input
-                            type="checkbox"
+                        <label key={g.key} className="flex cursor-pointer items-center gap-2 font-medium">
+                          <Checkbox
                             checked={!!form.payment_gateways[gwKey]?.enabled}
-                            onChange={(e) =>
+                            onCheckedChange={(checked) =>
                               setForm((f) => ({
                                 ...f,
                                 payment_gateways: {
                                   ...f.payment_gateways,
                                   [gwKey]: {
                                     ...f.payment_gateways[gwKey],
-                                    enabled: e.target.checked,
+                                    enabled: Boolean(checked),
                                   },
                                 },
                               }))
@@ -1327,109 +1316,100 @@ export default function BatchesPage() {
         isSubmitting={sellMutation.isPending}
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Student *</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label>Student *</Label>
+            <AppSelect
               value={sellForm.student_id}
-              onChange={(e) =>
-                setSellForm((f) => ({ ...f, student_id: e.target.value }))
+              onValueChange={(val) =>
+                setSellForm((f) => ({ ...f, student_id: val }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Student</option>
-              {(studentsRes?.data ?? []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.std_name} ({s.email})
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Select Student" },
+                ...(studentsRes?.data ?? []).map((s) => ({
+                  value: s.id,
+                  label: `${s.std_name} (${s.email})`,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Custom Batch Name *</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Custom Batch Name *</Label>
+            <Input
               required
               value={sellForm.batch_name}
               onChange={(e) =>
                 setSellForm((f) => ({ ...f, batch_name: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Custom Venue</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Custom Venue</Label>
+            <AppSelect
               value={sellForm.venue_id}
-              onChange={(e) =>
-                setSellForm((f) => ({ ...f, venue_id: e.target.value }))
+              onValueChange={(val) =>
+                setSellForm((f) => ({ ...f, venue_id: val }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Default / No venue</option>
-              {(venuesRes?.data ?? []).map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.venue_name}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "Default / No venue" },
+                ...(venuesRes?.data ?? []).map((v) => ({
+                  value: v.id,
+                  label: v.venue_name,
+                })),
+              ]}
+            />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Custom Amount ({currency})</label>
+          <div className="space-y-1.5">
+            <Label>Custom Amount ({currency})</Label>
             <div className="grid grid-cols-2 gap-2">
-              <input
+              <Input
                 type="number"
                 placeholder="Overall"
                 value={sellForm.overall_price}
                 onChange={(e) =>
                   setSellForm((f) => ({ ...f, overall_price: e.target.value }))
                 }
-                className="h-9 rounded-xl border border-border bg-background px-3 text-sm"
               />
-              <input
+              <Input
                 type="number"
                 placeholder="Offer Price"
                 value={sellForm.offer_price}
                 onChange={(e) =>
                   setSellForm((f) => ({ ...f, offer_price: e.target.value }))
                 }
-                className="h-9 rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Start Date</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Start Date</Label>
+            <Input
               type="date"
               value={sellForm.start_date}
               onChange={(e) =>
                 setSellForm((f) => ({ ...f, start_date: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">End Date</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>End Date</Label>
+            <Input
               type="date"
               value={sellForm.end_date}
               onChange={(e) =>
                 setSellForm((f) => ({ ...f, end_date: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
             />
           </div>
-          <div className="space-y-1 sm:col-span-2">
-            <label className="text-xs font-medium">Custom Coaches</label>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label>Custom Coaches</Label>
             <div className="flex flex-wrap gap-2">
               {(coachesRes?.data ?? []).map((c) => (
                 <label
                   key={c.id}
                   className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={sellForm.coach_ids.includes(c.id)}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       setSellForm((f) => ({
                         ...f,
                         coach_ids: toggleArrayVal(f.coach_ids, c.id),

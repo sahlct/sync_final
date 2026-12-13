@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 
 interface TagInputProps {
   label: string;
@@ -29,11 +33,9 @@ export function TagInput({
 
   return (
     <div className="space-y-1.5">
-      <label className="block text-xs font-medium text-foreground">
-        {label}
-      </label>
+      <Label className="block">{label}</Label>
       <div className="flex gap-2">
-        <input
+        <Input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -44,23 +46,16 @@ export function TagInput({
             }
           }}
           placeholder={placeholder}
-          className="h-9 flex-1 rounded-xl border border-border bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none"
+          className="flex-1"
         />
-        <button
-          type="button"
-          onClick={addTag}
-          className="inline-flex items-center gap-1 rounded-xl border border-border bg-muted px-3 text-xs font-medium text-foreground hover:bg-muted/80"
-        >
+        <Button type="button" variant="secondary" size="sm" onClick={addTag} className="h-9">
           <Plus className="h-3.5 w-3.5" /> Add
-        </button>
+        </Button>
       </div>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-1">
           {values.map((tag) => (
-            <span
-              key={tag}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-xs font-medium text-indigo-600 dark:text-indigo-300"
-            >
+            <Badge key={tag} className="gap-1">
               {tag}
               <button
                 type="button"
@@ -69,7 +64,7 @@ export function TagInput({
               >
                 <X className="h-3 w-3" />
               </button>
-            </span>
+            </Badge>
           ))}
         </div>
       )}

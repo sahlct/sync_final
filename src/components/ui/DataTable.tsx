@@ -9,6 +9,17 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { AppSelect } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { cn } from "@/lib/api-client";
 
 export interface DataTableColumn<T> {
@@ -82,19 +93,18 @@ export function DataTable<T>({
 
   return (
     <div className="rounded-2xl border border-border bg-card shadow-xs">
-      {/* Top Toolbar: Search, Filters & Create Button */}
       {(onSearchChange || filters || actions) && (
         <div className="flex flex-col gap-3 border-b border-border p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-1 flex-wrap items-center gap-2.5">
             {onSearchChange && (
               <div className="relative w-full sm:w-64 md:w-72">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
+                <Input
                   type="text"
                   value={localSearch}
                   onChange={(e) => setLocalSearch(e.target.value)}
                   placeholder={searchPlaceholder}
-                  className="h-9 w-full rounded-xl border border-border bg-background pl-9 pr-8 text-sm text-foreground placeholder:text-muted-foreground focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="pl-9 pr-8"
                 />
                 {localSearch && (
                   <button
@@ -118,96 +128,82 @@ export function DataTable<T>({
         </div>
       )}
 
-      {/* Responsive Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {showSerialNo && (
-                <th className="w-16 whitespace-nowrap px-4 py-3.5">Sl. No</th>
-              )}
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  className={cn("whitespace-nowrap px-4 py-3.5", col.className)}
-                >
-                  {col.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {isLoading ? (
-              Array.from({ length: Math.min(limit, 6) }).map((_, i) => (
-                <tr key={i} className="animate-pulse">
-                  {showSerialNo && (
-                    <td className="px-4 py-3.5">
-                      <div className="h-4 w-8 rounded bg-muted" />
-                    </td>
-                  )}
-                  {columns.map((col) => (
-                    <td key={col.key} className="px-4 py-3.5">
-                      <div className="h-4 w-24 rounded bg-muted" />
-                    </td>
-                  ))}
-                </tr>
-              ))
-            ) : data.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={columns.length + (showSerialNo ? 1 : 0)}
-                  className="px-4 py-12 text-center"
-                >
-                  <p className="text-sm font-semibold text-foreground">
-                    {emptyTitle}
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {emptyDescription}
-                  </p>
-                </td>
-              </tr>
-            ) : (
-              data.map((row, idx) => (
-                <tr
-                  key={rowKey(row)}
-                  className="transition-colors hover:bg-muted/30"
-                >
-                  {showSerialNo && (
-                    <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted-foreground">
-                      {(page - 1) * limit + idx + 1}
-                    </td>
-                  )}
-                  {columns.map((col) => (
-                    <td
-                      key={col.key}
-                      className={cn("px-4 py-3.5 text-foreground", col.className)}
-                    >
-                      {col.render(row, idx)}
-                    </td>
-                  ))}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      {/* shadcn Table */}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            {showSerialNo && <TableHead className="w-16">Sl. No</TableHead>}
+            {columns.map((col) => (
+              <TableHead key={col.key} className={col.className}>
+                {col.header}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {isLoading ? (
+            Array.from({ length: Math.min(limit, 6) }).map((_, i) => (
+              <TableRow key={i} className="animate-pulse">
+                {showSerialNo && (
+                  <TableCell>
+                    <div className="h-4 w-8 rounded bg-muted" />
+                  </TableCell>
+                )}
+                {columns.map((col) => (
+                  <TableCell key={col.key}>
+                    <div className="h-4 w-24 rounded bg-muted" />
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          ) : data.length === 0 ? (
+            <TableRow>
+              <TableCell
+                colSpan={columns.length + (showSerialNo ? 1 : 0)}
+                className="py-12 text-center"
+              >
+                <p className="text-sm font-semibold text-foreground">
+                  {emptyTitle}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {emptyDescription}
+                </p>
+              </TableCell>
+            </TableRow>
+          ) : (
+            data.map((row, idx) => (
+              <TableRow key={rowKey(row)}>
+                {showSerialNo && (
+                  <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
+                    {(page - 1) * limit + idx + 1}
+                  </TableCell>
+                )}
+                {columns.map((col) => (
+                  <TableCell key={col.key} className={cn(col.className)}>
+                    {col.render(row, idx)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
 
       {/* Bottom Pagination */}
       <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
             <span>Rows per page:</span>
-            <select
-              value={limit}
-              onChange={(e) => onLimitChange(Number(e.target.value))}
-              className="h-8 rounded-lg border border-border bg-background px-2 text-xs font-medium text-foreground focus:border-indigo-500 focus:outline-none"
-            >
-              {[10, 25, 50, 100].map((opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              ))}
-            </select>
+            <AppSelect
+              value={String(limit)}
+              onValueChange={(val) => onLimitChange(Number(val))}
+              className="h-8 w-20 text-xs"
+              aria-label="Rows per page"
+              options={[10, 25, 50, 100].map((opt) => ({
+                value: String(opt),
+                label: String(opt),
+              }))}
+            />
           </div>
           <span>
             Showing <strong className="text-foreground">{startEntry}</strong>–
@@ -222,42 +218,50 @@ export function DataTable<T>({
             <strong className="text-foreground">{Math.max(1, totalPages)}</strong>
           </span>
           <div className="flex items-center gap-1">
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               disabled={page <= 1}
               onClick={() => onPageChange(1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition hover:bg-muted disabled:opacity-40"
+              className="h-8 w-8"
               title="First page"
             >
               <ChevronsLeft className="h-4 w-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               disabled={page <= 1}
               onClick={() => onPageChange(page - 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition hover:bg-muted disabled:opacity-40"
+              className="h-8 w-8"
               title="Previous page"
             >
               <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               disabled={page >= totalPages}
               onClick={() => onPageChange(page + 1)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition hover:bg-muted disabled:opacity-40"
+              className="h-8 w-8"
               title="Next page"
             >
               <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              variant="outline"
+              size="icon"
               disabled={page >= totalPages}
               onClick={() => onPageChange(totalPages)}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition hover:bg-muted disabled:opacity-40"
+              className="h-8 w-8"
               title="Last page"
             >
               <ChevronsRight className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </div>
       </div>

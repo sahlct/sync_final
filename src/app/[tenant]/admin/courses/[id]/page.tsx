@@ -11,6 +11,11 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/timezone";
 
 interface SyllabusItem {
@@ -245,13 +250,15 @@ export default function CourseDetailPage() {
                   >
                     <Edit className="h-4 w-4" />
                   </button>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => setDeleteTarget(unit)}
-                    className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+                    className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -272,18 +279,17 @@ export default function CourseDetailPage() {
       >
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium">Unit Title *</label>
-              <input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Unit Title *</Label>
+              <Input
                 required
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Order Index *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Order Index *</Label>
+              <Input
                 type="number"
                 min={1}
                 required
@@ -291,14 +297,13 @@ export default function CourseDetailPage() {
                 onChange={(e) =>
                   setForm((f) => ({ ...f, order_index: Number(e.target.value) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Duration (minutes)</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Duration (minutes)</Label>
+              <Input
                 type="number"
                 min={5}
                 value={form.duration_minutes}
@@ -308,52 +313,48 @@ export default function CourseDetailPage() {
                     duration_minutes: Number(e.target.value),
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-              >
-                <option value={1}>Active (1)</option>
-                <option value={0}>Inactive (0)</option>
-              </select>
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
+              />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Description</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Description</Label>
+            <Textarea
               rows={2}
               value={form.description}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Learning Objectives</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Learning Objectives</Label>
+            <Input
               value={form.objectives}
               onChange={(e) =>
                 setForm((f) => ({ ...f, objectives: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Equipment / Materials</label>
-            <input
+          <div className="space-y-1.5">
+            <Label>Equipment / Materials</Label>
+            <Input
               value={form.materials}
               onChange={(e) =>
                 setForm((f) => ({ ...f, materials: e.target.value }))
               }
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
             />
           </div>
         </div>

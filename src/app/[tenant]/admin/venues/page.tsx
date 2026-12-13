@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit, Plus, Trash2 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -13,6 +13,10 @@ import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { TagInput } from "@/components/ui/TagInput";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 
 interface VenueRecord {
   id: string;
@@ -59,6 +63,7 @@ export default function VenuesPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_VENUE);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VenueRecord | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -75,15 +80,15 @@ export default function VenuesPage() {
         ...form,
         capacity: form.capacity ? Number(form.capacity) : null,
       };
-      if (modalMode === "create") {
-        return apiRequest(`/api/tenant/${tenant}/admin/venues`, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      }
-      return apiRequest(`/api/tenant/${tenant}/admin/venues/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(payload),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? `/api/tenant/${tenant}/admin/venues`
+            : `/api/tenant/${tenant}/admin/venues/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload,
+        file: imageFile,
+        folder: "venues",
       });
     },
     onSuccess: async () => {
@@ -91,6 +96,7 @@ export default function VenuesPage() {
         title: modalMode === "create" ? "Venue created" : "Venue updated",
         variant: "success",
       });
+      setImageFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "venues"] });
     },
@@ -167,11 +173,14 @@ export default function VenuesPage() {
       className: "text-right",
       render: (r) => (
         <div className="flex items-center justify-end gap-1">
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => {
               setModalMode("edit");
               setEditingId(r.id);
+              setImageFile(null);
               setForm({
                 venue_name: r.venue_name,
                 venue_type: r.venue_type,
@@ -188,17 +197,19 @@ export default function VenuesPage() {
               });
               setModalOpen(true);
             }}
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(r)}
-            className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -222,37 +233,39 @@ export default function VenuesPage() {
           setPage(1);
         }}
         filters={
-          <select
+          <AppSelect
             value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.target.value);
+            onValueChange={(val) => {
+              setTypeFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-          >
-            <option value="">All Venue Types</option>
-            {["Turf", "School", "Indoor Court", "Stadium", "Swimming Pool", "Online"].map(
-              (t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              )
-            )}
-          </select>
+            options={[
+              { value: "", label: "All Venue Types" },
+              ...[
+                "Turf",
+                "School",
+                "Indoor Court",
+                "Stadium",
+                "Swimming Pool",
+                "Online",
+              ].map((t) => ({ value: t, label: t })),
+            ]}
+            className="w-44"
+          />
         }
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setModalMode("create");
               setEditingId(null);
+              setImageFile(null);
               setForm(EMPTY_VENUE);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Venue
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -280,86 +293,81 @@ export default function VenuesPage() {
           <ImageUploadField
             label="Venue Photo"
             value={form.image}
-            folder="venues"
+            file={imageFile}
             onChange={(url) => setForm((f) => ({ ...f, image: url }))}
+            onFileChange={setImageFile}
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Venue Name *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Venue Name *</Label>
+              <Input
                 required
                 value={form.venue_name}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, venue_name: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Venue Type *</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Venue Type *</Label>
+              <AppSelect
                 value={form.venue_type}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, venue_type: e.target.value }))
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, venue_type: val }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                {["Turf", "School", "Indoor Court", "Stadium", "Swimming Pool", "Online"].map(
-                  (t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  )
-                )}
-              </select>
+                options={[
+                  "Turf",
+                  "School",
+                  "Indoor Court",
+                  "Stadium",
+                  "Swimming Pool",
+                  "Online",
+                ].map((t) => ({ value: t, label: t }))}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Capacity</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Capacity</Label>
+              <Input
                 type="number"
                 value={form.capacity}
                 onChange={(e) => setForm((f) => ({ ...f, capacity: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Contact No</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Contact No</Label>
+              <Input
                 value={form.contact_no}
                 onChange={(e) =>
                   setForm((f) => ({ ...f, contact_no: e.target.value }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium">Address</label>
-              <input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Address</Label>
+              <Input
                 value={form.address}
                 onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">City</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>City</Label>
+              <Input
                 value={form.city}
                 onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value={1}>Active (1)</option>
-                <option value={0}>Inactive (0)</option>
-              </select>
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
+              />
             </div>
           </div>
           <TagInput

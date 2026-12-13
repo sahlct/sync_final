@@ -9,6 +9,9 @@ import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/timezone";
 
 interface CourseItem {
@@ -202,56 +205,56 @@ export default function StudentCoursesPage() {
         submitLabel="Submit Request"
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Preferred Batch</label>
-            <select
+          <div className="space-y-1.5">
+            <Label>Preferred Batch</Label>
+            <AppSelect
               value={preferredBatchId}
-              onChange={(e) => setPreferredBatchId(e.target.value)}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Let Admin Assign Best Batch</option>
-              {(batchesRes?.data ?? []).map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.batch_name} ({b.batch_type}) —{" "}
-                  {formatMoney(b.offer_price ?? b.overall_price, currency)}
-                </option>
-              ))}
-            </select>
+              onValueChange={setPreferredBatchId}
+              options={[
+                { value: "", label: "Let Admin Assign Best Batch" },
+                ...(batchesRes?.data ?? []).map((b) => ({
+                  value: b.id,
+                  label: `${b.batch_name} (${b.batch_type}) — ${formatMoney(
+                    b.offer_price ?? b.overall_price,
+                    currency
+                  )}`,
+                })),
+              ]}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Fee Plan</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Fee Plan</Label>
+              <AppSelect
                 value={selectedPlan}
-                onChange={(e) => setSelectedPlan(e.target.value)}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="single">Single Payment</option>
-                <option value="installment">Installment</option>
-                <option value="subscription">Subscription</option>
-              </select>
+                onValueChange={setSelectedPlan}
+                options={[
+                  { value: "single", label: "Single Payment" },
+                  { value: "installment", label: "Installment" },
+                  { value: "subscription", label: "Subscription" },
+                ]}
+              />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Payment Method</label>
-              <select
+            <div className="space-y-1.5">
+              <Label>Payment Method</Label>
+              <AppSelect
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value="cash">Cash</option>
-                <option value="upi">UPI (Concerto Vegaah)</option>
-                <option value="card">Card (Stripe Connect)</option>
-                <option value="emailmoney">Email Money (ZumRails)</option>
-              </select>
+                onValueChange={setPaymentMethod}
+                options={[
+                  { value: "cash", label: "Cash" },
+                  { value: "upi", label: "UPI (Concerto Vegaah)" },
+                  { value: "card", label: "Card (Stripe Connect)" },
+                  { value: "emailmoney", label: "Email Money (ZumRails)" },
+                ]}
+              />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Notes (optional)</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Notes (optional)</Label>
+            <Textarea
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </div>
         </div>

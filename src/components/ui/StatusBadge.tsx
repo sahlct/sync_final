@@ -1,6 +1,6 @@
 "use client";
 
-import { cn } from "@/lib/api-client";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 
 interface StatusBadgeProps {
   value: number | string;
@@ -23,7 +23,7 @@ export function StatusBadge({ value, label }: StatusBadgeProps) {
         : "Inactive"
       : normalized.replaceAll("_", " "));
 
-  const colorClass = (() => {
+  const variant: BadgeProps["variant"] = (() => {
     switch (normalized) {
       case "ACTIVE":
       case "COMPLETED":
@@ -33,7 +33,7 @@ export function StatusBadge({ value, label }: StatusBadgeProps) {
       case "INCOME":
       case "LIVE":
       case "PUBLIC":
-        return "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25";
+        return "success";
       case "PENDING":
       case "SCHEDULED":
       case "PARTIAL":
@@ -41,7 +41,7 @@ export function StatusBadge({ value, label }: StatusBadgeProps) {
       case "INSTALLMENT":
       case "SUBSCRIPTION":
       case "PRIVATE":
-        return "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25";
+        return "warning";
       case "INACTIVE":
       case "REJECTED":
       case "CANCELLED":
@@ -50,24 +50,15 @@ export function StatusBadge({ value, label }: StatusBadgeProps) {
       case "EXPENSE":
       case "DROPPED":
       case "URGENT":
-        return "bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25";
-      case "EXCUSED":
-      case "ENDED":
-      case "SINGLE":
-      case "GROUP":
+        return "destructive";
       default:
-        return "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/25";
+        return "default";
     }
   })();
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize",
-        colorClass
-      )}
-    >
+    <Badge variant={variant} className="capitalize">
       {text.toLowerCase()}
-    </span>
+    </Badge>
   );
 }

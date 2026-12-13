@@ -11,6 +11,11 @@ import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 interface SyllabusRow {
   id: string;
@@ -201,24 +206,24 @@ export default function SyllabusPage() {
           setPage(1);
         }}
         filters={
-          <select
+          <AppSelect
             value={courseFilter}
-            onChange={(e) => {
-              setCourseFilter(e.target.value);
+            onValueChange={(val) => {
+              setCourseFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium"
-          >
-            <option value="">All Courses</option>
-            {(coursesRes?.data ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.course_name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: "", label: "All Courses" },
+              ...(coursesRes?.data ?? []).map((c) => ({
+                value: c.id,
+                label: c.course_name,
+              })),
+            ]}
+            className="w-48"
+          />
         }
         actions={
-          <button
+          <Button
             type="button"
             onClick={() => {
               setModalMode("create");
@@ -229,10 +234,9 @@ export default function SyllabusPage() {
               });
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
           >
             <Plus className="h-4 w-4" /> Add Syllabus Unit
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -257,35 +261,32 @@ export default function SyllabusPage() {
         isSubmitting={saveMutation.isPending}
       >
         <div className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Course *</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label>Course *</Label>
+            <AppSelect
               value={form.course_id}
-              onChange={(e) => setForm((f) => ({ ...f, course_id: e.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-            >
-              <option value="">Select Course</option>
-              {(coursesRes?.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.course_name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(val) => setForm((f) => ({ ...f, course_id: val }))}
+              options={[
+                { value: "", label: "Select Course" },
+                ...(coursesRes?.data ?? []).map((c) => ({
+                  value: c.id,
+                  label: c.course_name,
+                })),
+              ]}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-medium">Title *</label>
-              <input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Title *</Label>
+              <Input
                 required
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Order Index *</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Order Index *</Label>
+              <Input
                 type="number"
                 min={1}
                 required
@@ -293,14 +294,13 @@ export default function SyllabusPage() {
                 onChange={(e) =>
                   setForm((f) => ({ ...f, order_index: Number(e.target.value) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Duration (mins)</label>
-              <input
+            <div className="space-y-1.5">
+              <Label>Duration (mins)</Label>
+              <Input
                 type="number"
                 min={5}
                 value={form.duration_minutes}
@@ -310,32 +310,30 @@ export default function SyllabusPage() {
                     duration_minutes: Number(e.target.value),
                   }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, status: Number(e.target.value) }))
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
                 }
-                className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm"
-              >
-                <option value={1}>Active (1)</option>
-                <option value={0}>Inactive (0)</option>
-              </select>
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
+              />
             </div>
           </div>
-          <div className="space-y-1">
-            <label className="text-xs font-medium">Description</label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label>Description</Label>
+            <Textarea
               rows={2}
               value={form.description}
               onChange={(e) =>
                 setForm((f) => ({ ...f, description: e.target.value }))
               }
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm"
             />
           </div>
         </div>

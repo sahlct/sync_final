@@ -10,7 +10,7 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { apiRequest, buildQueryString } from "@/lib/api-client";
+import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
@@ -19,6 +19,10 @@ import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { CloudImage } from "@/components/ui/CloudImage";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AppSelect } from "@/components/ui/select";
 import { COMMON_CURRENCIES, COMMON_TIMEZONES, formatTenantDateOnly } from "@/lib/timezone";
 
 interface CompanyRecord {
@@ -88,6 +92,7 @@ export default function CompaniesManagementPage() {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
 
   const [viewTarget, setViewTarget] = useState<CompanyRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CompanyRecord | null>(null);
@@ -103,15 +108,15 @@ export default function CompaniesManagementPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (modalMode === "create") {
-        return apiRequest("/api/superadmin/companies", {
-          method: "POST",
-          body: JSON.stringify(form),
-        });
-      }
-      return apiRequest(`/api/superadmin/companies/${editingId}`, {
-        method: "PUT",
-        body: JSON.stringify(form),
+      return apiSubmitWithFile({
+        url:
+          modalMode === "create"
+            ? "/api/superadmin/companies"
+            : `/api/superadmin/companies/${editingId}`,
+        method: modalMode === "create" ? "POST" : "PUT",
+        payload: form,
+        file: logoFile,
+        folder: "logos",
       });
     },
     onSuccess: async (res) => {
@@ -120,6 +125,7 @@ export default function CompaniesManagementPage() {
         description: res.message,
         variant: "success",
       });
+      setLogoFile(null);
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["superadmin", "companies"] });
       await queryClient.invalidateQueries({ queryKey: ["superadmin", "dashboard"] });
@@ -155,6 +161,7 @@ export default function CompaniesManagementPage() {
     setModalMode("create");
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setLogoFile(null);
     setModalOpen(true);
   }
 
@@ -162,6 +169,7 @@ export default function CompaniesManagementPage() {
     const primaryAdmin = c.users?.[0];
     setModalMode("edit");
     setEditingId(c.id);
+    setLogoFile(null);
     setForm({
       name: c.name,
       slug: c.slug,
@@ -263,31 +271,37 @@ export default function CompaniesManagementPage() {
       header: "Actions",
       className: "text-right",
       render: (row) => (
-        <div className="flex items-center justify-end gap-1.5">
-          <button
+        <div className="flex items-center justify-end gap-1">
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setViewTarget(row)}
             title="View details"
-            className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground"
           >
             <Eye className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => openEdit(row)}
             title="Edit company"
-            className="rounded-lg p-1.5 text-indigo-600 transition hover:bg-indigo-500/10 dark:text-indigo-400"
+            className="h-8 w-8 text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400"
           >
             <Edit className="h-4 w-4" />
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => setDeleteTarget(row)}
             title="Delete company"
-            className="rounded-lg p-1.5 text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+            className="h-8 w-8 text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
           >
             <Trash2 className="h-4 w-4" />
-          </button>
+          </Button>
         </div>
       ),
     },
@@ -312,28 +326,25 @@ export default function CompaniesManagementPage() {
         }}
         searchPlaceholder="Search company, slug, email, city..."
         filters={
-          <select
+          <AppSelect
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
+            onValueChange={(val) => {
+              setStatusFilter(val);
               setPage(1);
             }}
-            className="h-9 rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-indigo-500 focus:outline-none"
-          >
-            <option value="">All Status</option>
-            <option value="1">Active (1)</option>
-            <option value="0">Inactive (0)</option>
-          </select>
+            options={[
+              { value: "", label: "All Status" },
+              { value: "1", label: "Active" },
+              { value: "0", label: "Inactive" },
+            ]}
+            className="w-36"
+          />
         }
         actions={
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-indigo-700"
-          >
+          <Button type="button" onClick={openCreate}>
             <Plus className="h-4 w-4" />
             Create Company
-          </button>
+          </Button>
         }
         page={page}
         limit={limit}
@@ -364,8 +375,9 @@ export default function CompaniesManagementPage() {
           <ImageUploadField
             label="Company Logo"
             value={form.logo}
-            folder="logos"
+            file={logoFile}
             onChange={(url) => setForm((f) => ({ ...f, logo: url }))}
+            onFileChange={setLogoFile}
           />
 
           <div>
@@ -373,9 +385,9 @@ export default function CompaniesManagementPage() {
               1. Company &amp; Localization Details
             </h3>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Company Name *</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Company Name *</Label>
+                <Input
                   required
                   value={form.name}
                   onChange={(e) => {
@@ -393,12 +405,11 @@ export default function CompaniesManagementPage() {
                         : {}),
                     }));
                   }}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Tenant Slug * (URL)</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Tenant Slug * (URL)</Label>
+                <Input
                   required
                   value={form.slug}
                   onChange={(e) =>
@@ -408,116 +419,98 @@ export default function CompaniesManagementPage() {
                     }))
                   }
                   placeholder="apex-academy"
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 font-mono text-sm focus:border-indigo-500 focus:outline-none"
+                  className="font-mono"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Timezone *</label>
-                <select
+              <div className="space-y-1.5">
+                <Label>Timezone *</Label>
+                <AppSelect
                   value={form.timezone}
-                  onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  {COMMON_TIMEZONES.map((tz) => (
-                    <option key={tz} value={tz}>
-                      {tz}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(val) => setForm((f) => ({ ...f, timezone: val }))}
+                  options={COMMON_TIMEZONES.map((tz) => ({ value: tz, label: tz }))}
+                />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Currency</label>
-                <select
+              <div className="space-y-1.5">
+                <Label>Currency</Label>
+                <AppSelect
                   value={form.currency}
-                  onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  {COMMON_CURRENCIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                  onValueChange={(val) => setForm((f) => ({ ...f, currency: val }))}
+                  options={COMMON_CURRENCIES.map((c) => ({ value: c, label: c }))}
+                />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Company Email</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Company Email</Label>
+                <Input
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Phone</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Phone</Label>
+                <Input
                   value={form.phone}
                   onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">City</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>City</Label>
+                <Input
                   value={form.city}
                   onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">State</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>State</Label>
+                <Input
                   value={form.state}
                   onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Country</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Country</Label>
+                <Input
                   value={form.country}
                   onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Plan</label>
-                <select
+              <div className="space-y-1.5">
+                <Label>Plan</Label>
+                <AppSelect
                   value={form.subscription_plan}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, subscription_plan: e.target.value }))
+                  onValueChange={(val) =>
+                    setForm((f) => ({ ...f, subscription_plan: val }))
                   }
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value="STARTER">STARTER</option>
-                  <option value="PRO">PRO</option>
-                  <option value="ENTERPRISE">ENTERPRISE</option>
-                </select>
+                  options={[
+                    { value: "STARTER", label: "STARTER" },
+                    { value: "PRO", label: "PRO" },
+                    { value: "ENTERPRISE", label: "ENTERPRISE" },
+                  ]}
+                />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Max Users</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Max Users</Label>
+                <Input
                   type="number"
                   min={1}
                   value={form.max_users}
                   onChange={(e) =>
                     setForm((f) => ({ ...f, max_users: Number(e.target.value) }))
                   }
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Status</label>
-                <select
-                  value={form.status}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, status: Number(e.target.value) }))
+              <div className="space-y-1.5">
+                <Label>Status</Label>
+                <AppSelect
+                  value={String(form.status)}
+                  onValueChange={(val) =>
+                    setForm((f) => ({ ...f, status: Number(val) }))
                   }
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
-                >
-                  <option value={1}>Active (1)</option>
-                  <option value={0}>Inactive (0)</option>
-                </select>
+                  options={[
+                    { value: "1", label: "Active" },
+                    { value: "0", label: "Inactive" },
+                  ]}
+                />
               </div>
             </div>
           </div>
@@ -527,40 +520,37 @@ export default function CompaniesManagementPage() {
               2. Company Superadmin Credentials
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Admin Full Name *</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Admin Full Name *</Label>
+                <Input
                   required
                   value={form.admin_name}
                   onChange={(e) => setForm((f) => ({ ...f, admin_name: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Admin Email *</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Admin Email *</Label>
+                <Input
                   type="email"
                   required
                   value={form.admin_email}
                   onChange={(e) => setForm((f) => ({ ...f, admin_email: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">Admin Phone</label>
-                <input
+              <div className="space-y-1.5">
+                <Label>Admin Phone</Label>
+                <Input
                   value={form.admin_phone}
                   onChange={(e) => setForm((f) => ({ ...f, admin_phone: e.target.value }))}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium">
+              <div className="space-y-1.5">
+                <Label>
                   {modalMode === "create"
                     ? "Admin Password *"
                     : "New Password (leave blank to keep current)"}
-                </label>
-                <input
+                </Label>
+                <Input
                   type="password"
                   required={modalMode === "create"}
                   value={form.admin_password}
@@ -568,7 +558,6 @@ export default function CompaniesManagementPage() {
                     setForm((f) => ({ ...f, admin_password: e.target.value }))
                   }
                   placeholder={modalMode === "edit" ? "Unchanged" : "Minimum 6 chars"}
-                  className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
             </div>
