@@ -43,7 +43,7 @@ function buildIceServers() {
   return servers;
 }
 
-async function authorizeSignalCaller(req: Request, meetingId: string) {
+async function authorizeSignalCaller(req: Request, meetingId: string, allowEnded = false) {
   const meeting = await prisma.visionLoopMeeting.findUnique({
     where: { id: meetingId },
     include: {
@@ -60,23 +60,19 @@ async function authorizeSignalCaller(req: Request, meetingId: string) {
     return { ok: false as const, response: fail("Meeting not found", 404) };
   }
 
+  const linkState = isMeetingLinkInactive(meeting);
+
   const ctx = await resolveAuthContext(req);
   if (ctx) {
     if (ctx.tenant?.id !== meeting.tenant_id && !ctx.user.is_superadmin) {
       return { ok: false as const, response: fail("Cross-tenant access denied", 403) };
     }
 
-    const isHostOrAdmin =
-      ctx.activePortal === "ADMIN" || ctx.activePortal === "COACH";
-
-    if (!isHostOrAdmin) {
-      const linkState = isMeetingLinkInactive(meeting);
-      if (linkState.inactive) {
-        return {
-          ok: false as const,
-          response: fail(linkState.reason ?? "This meeting link is inactive", 403),
-        };
-      }
+    if (!allowEnded && linkState.inactive) {
+      return {
+        ok: false as const,
+        response: fail(linkState.reason ?? "This meeting link has expired", 410),
+      };
     }
 
     if (ctx.activePortal === "PARENT") {
@@ -133,7 +129,7 @@ async function authorizeSignalCaller(req: Request, meetingId: string) {
       ok: true as const,
       meeting,
       displayName: ctx.user.full_name,
-      roleLabel: ctx.activeRole.name,
+      roleLabel: ctx.activePortal === "ADMIN" ? "Admin" : ctx.activeRole.name,
     };
   }
 
@@ -145,8 +141,7 @@ async function authorizeSignalCaller(req: Request, meetingId: string) {
     };
   }
 
-  const linkState = isMeetingLinkInactive(meeting);
-  if (linkState.inactive) {
+  if (!allowEnded && linkState.inactive) {
     return {
       ok: false as const,
       response: fail(linkState.reason ?? "This meeting link has expired", 410),
@@ -175,6 +170,8 @@ const signalBodySchema = z.object({
   leaving: z.boolean().optional(),
   audioOn: z.boolean().optional().default(true),
   videoOn: z.boolean().optional().default(true),
+  screenOn: z.boolean().optional().default(false),
+  chatMessage: z.string().max(1000).optional(),
   outgoingSignals: z
     .array(
       z.object({
@@ -202,11 +199,13 @@ export async function POST(req: Request) {
       leaving,
       audioOn,
       videoOn,
+      screenOn,
+      chatMessage,
       outgoingSignals,
       ackSignalIds,
     } = parsed.data;
 
-    const auth = await authorizeSignalCaller(req, meetingId);
+    const auth = await authorizeSignalCaller(req, meetingId, Boolean(leaving));
     if (!auth.ok) return auth.response;
 
     if (leaving) {
@@ -239,6 +238,7 @@ export async function POST(req: Request) {
         role_label: auth.roleLabel,
         audio_on: audioOn,
         video_on: videoOn,
+        screen_on: screenOn,
         last_seen_at: now,
       },
       create: {
@@ -248,9 +248,22 @@ export async function POST(req: Request) {
         role_label: auth.roleLabel,
         audio_on: audioOn,
         video_on: videoOn,
+        screen_on: screenOn,
         last_seen_at: now,
       },
     });
+
+    if (chatMessage && chatMessage.trim()) {
+      await prisma.visionLoopMessage.create({
+        data: {
+          meeting_id: meetingId,
+          sender_peer: peerKey,
+          sender_name: auth.displayName,
+          sender_role: auth.roleLabel,
+          message: chatMessage.trim(),
+        },
+      });
+    }
 
     if (ackSignalIds.length > 0) {
       await prisma.visionLoopSignal.deleteMany({
@@ -274,7 +287,6 @@ export async function POST(req: Request) {
       });
     }
 
-    // Periodic lightweight cleanup of dead tabs / old signals
     await Promise.all([
       prisma.visionLoopPeer.deleteMany({
         where: {
@@ -290,7 +302,7 @@ export async function POST(req: Request) {
       }),
     ]);
 
-    const [peers, signals] = await Promise.all([
+    const [peers, signals, messages] = await Promise.all([
       prisma.visionLoopPeer.findMany({
         where: {
           meeting_id: meetingId,
@@ -304,6 +316,7 @@ export async function POST(req: Request) {
           role_label: true,
           audio_on: true,
           video_on: true,
+          screen_on: true,
           last_seen_at: true,
         },
       }),
@@ -320,11 +333,25 @@ export async function POST(req: Request) {
           payload: true,
         },
       }),
+      prisma.visionLoopMessage.findMany({
+        where: { meeting_id: meetingId },
+        orderBy: { created_at: "asc" },
+        take: 100,
+        select: {
+          id: true,
+          sender_peer: true,
+          sender_name: true,
+          sender_role: true,
+          message: true,
+          created_at: true,
+        },
+      }),
     ]);
 
     return ok({
       peers,
       signals,
+      messages,
       iceServers: buildIceServers(),
     });
   } catch {
@@ -340,7 +367,7 @@ export async function DELETE(req: Request) {
     if (!meetingId || !peerKey) {
       return fail("meetingId and peerKey are required", 400);
     }
-    const auth = await authorizeSignalCaller(req, meetingId);
+    const auth = await authorizeSignalCaller(req, meetingId, true);
     if (!auth.ok) return auth.response;
 
     await Promise.all([

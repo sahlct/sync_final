@@ -12,7 +12,6 @@ import {
   Link2,
   Link2Off,
   Plus,
-  RefreshCw,
   Trash2,
   UserCheck,
   Video,
@@ -71,6 +70,7 @@ interface JoinRequestRow {
     short_code: string;
     room_code: string;
     meeting_status: string;
+    meeting_link_expired?: boolean;
     batch: { batch_name: string } | null;
   };
 }
@@ -420,12 +420,12 @@ export function VisionLoopManager() {
         const expired = computeIsLinkExpired(r);
         return (
           <div className="flex items-center justify-end gap-1.5">
-            {canCreate && (
+            {canCreate && !expired && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                title={expired ? "Manage or Reactivate Link" : "Manage Link Expiry"}
+                title="Manage Link Expiry"
                 onClick={() => {
                   setLinkManageTarget(r);
                   setLinkExpiryInput(
@@ -434,27 +434,25 @@ export function VisionLoopManager() {
                       : ""
                   );
                 }}
-                className={
-                  expired
-                    ? "border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
-                    : "text-xs"
-                }
+                className="text-xs"
               >
-                {expired ? (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                ) : (
-                  <Clock className="h-3.5 w-3.5" />
-                )}
-                {expired ? "Reactivate" : "Expiry"}
+                <Clock className="h-3.5 w-3.5" />
+                Expiry
               </Button>
             )}
-            <Link
-              href={`/${tenant}/${portalLower}/visionloop/room/${r.room_code}`}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
-              <Video className="h-3.5 w-3.5" /> Join Room{" "}
-              <ExternalLink className="h-3 w-3" />
-            </Link>
+            {expired ? (
+              <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                Closed
+              </span>
+            ) : (
+              <Link
+                href={`/${tenant}/${portalLower}/visionloop/room/${r.room_code}`}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                <Video className="h-3.5 w-3.5" /> Join Room{" "}
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            )}
             {canDelete && (
               <Button
                 type="button"
@@ -517,43 +515,58 @@ export function VisionLoopManager() {
       key: "actions",
       header: "Actions",
       className: "text-right",
-      render: (r) => (
-        <div className="flex justify-end gap-1.5">
-          {r.request_status !== "APPROVED" && (
-            <Button
-              type="button"
-              size="sm"
-              disabled={reviewRequestMutation.isPending}
-              onClick={() =>
-                reviewRequestMutation.mutate({
-                  requestId: r.id,
-                  action: "APPROVE",
-                })
-              }
-              className="bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-            >
-              <Check className="h-3.5 w-3.5" /> Accept
-            </Button>
-          )}
-          {r.request_status !== "REJECTED" && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={reviewRequestMutation.isPending}
-              onClick={() =>
-                reviewRequestMutation.mutate({
-                  requestId: r.id,
-                  action: "REJECT",
-                })
-              }
-              className="border-rose-500/30 text-xs text-rose-600 hover:bg-rose-500/10"
-            >
-              <X className="h-3.5 w-3.5" /> Decline
-            </Button>
-          )}
-        </div>
-      ),
+      render: (r) => {
+        const meetingClosed =
+          Boolean(r.meeting.meeting_link_expired) ||
+          r.meeting.meeting_status === "ENDED" ||
+          r.meeting.meeting_status === "CANCELLED";
+
+        if (meetingClosed) {
+          return (
+            <span className="text-xs font-medium text-muted-foreground">
+              Session Closed
+            </span>
+          );
+        }
+
+        return (
+          <div className="flex justify-end gap-1.5">
+            {r.request_status !== "APPROVED" && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={reviewRequestMutation.isPending}
+                onClick={() =>
+                  reviewRequestMutation.mutate({
+                    requestId: r.id,
+                    action: "APPROVE",
+                  })
+                }
+                className="bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+              >
+                <Check className="h-3.5 w-3.5" /> Accept
+              </Button>
+            )}
+            {r.request_status !== "REJECTED" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={reviewRequestMutation.isPending}
+                onClick={() =>
+                  reviewRequestMutation.mutate({
+                    requestId: r.id,
+                    action: "REJECT",
+                  })
+                }
+                className="border-rose-500/30 text-xs text-rose-600 hover:bg-rose-500/10"
+              >
+                <X className="h-3.5 w-3.5" /> Decline
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -850,14 +863,10 @@ export function VisionLoopManager() {
             link_expires_at: linkExpiryInput
               ? new Date(linkExpiryInput).toISOString()
               : null,
-            is_link_expired: false,
-            ...(linkManageTarget.meeting_status === "ENDED"
-              ? { meeting_status: "LIVE" }
-              : {}),
           });
         }}
         isSubmitting={updateLinkMutation.isPending}
-        submitLabel="Save & Keep Active"
+        submitLabel="Save Expiry"
       >
         {linkManageTarget && (
           <div className="space-y-4">
@@ -895,24 +904,9 @@ export function VisionLoopManager() {
                 <Copy className="h-3.5 w-3.5" /> Copy Short Link
               </Button>
               {computeIsLinkExpired(linkManageTarget) ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={updateLinkMutation.isPending}
-                  onClick={() =>
-                    updateLinkMutation.mutate({
-                      id: linkManageTarget.id,
-                      is_link_expired: false,
-                      ...(linkManageTarget.meeting_status === "ENDED" ||
-                      linkManageTarget.meeting_status === "CANCELLED"
-                        ? { meeting_status: "LIVE" }
-                        : {}),
-                    })
-                  }
-                  className="bg-emerald-600 text-white hover:bg-emerald-700"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Reactivate Link Now
-                </Button>
+                <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                  Expired links cannot be reactivated.
+                </span>
               ) : (
                 <Button
                   type="button"

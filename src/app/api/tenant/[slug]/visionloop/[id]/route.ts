@@ -54,11 +54,9 @@ export async function GET(
 
     if (!meeting) return fail("Meeting not found", 404);
 
-    if (!isHostOrAdmin) {
-      const linkState = isMeetingLinkInactive(meeting);
-      if (linkState.inactive) {
-        return fail(linkState.reason ?? "This meeting link is no longer active", 403);
-      }
+    const activeLinkCheck = isMeetingLinkInactive(meeting);
+    if (activeLinkCheck.inactive) {
+      return fail(activeLinkCheck.reason ?? "This meeting link is no longer active", 403);
     }
 
     // Enforce participant authorization when batch-restricted
@@ -146,20 +144,31 @@ export async function PATCH(
     if (!existing) return fail("Meeting not found", 404);
 
     const d = parsed.data;
+    const existingLinkState = isMeetingLinkInactive(existing);
 
-    // If reactivating an auto-expired link without setting a new expiry date, clear past expiry
+    // Once a meeting link expires or the session ends/cancels, reactivation is permanently disallowed.
+    if (
+      d.is_link_expired === false ||
+      (existingLinkState.inactive &&
+        (d.link_expires_at !== undefined ||
+          d.meeting_status === "LIVE" ||
+          d.meeting_status === "SCHEDULED"))
+    ) {
+      return fail(
+        "Expired or ended meeting links cannot be reactivated. Please create a new meeting.",
+        400,
+      );
+    }
+
     let resolvedLinkExpiresAt: Date | null | undefined = undefined;
     if (d.link_expires_at !== undefined) {
       resolvedLinkExpiresAt = d.link_expires_at ? new Date(d.link_expires_at) : null;
       if (resolvedLinkExpiresAt && Number.isNaN(resolvedLinkExpiresAt.getTime())) {
         return fail("Invalid expiry date format", 422);
       }
-    } else if (
-      d.is_link_expired === false &&
-      existing.link_expires_at &&
-      existing.link_expires_at.getTime() <= Date.now()
-    ) {
-      resolvedLinkExpiresAt = null;
+      if (resolvedLinkExpiresAt && resolvedLinkExpiresAt.getTime() <= Date.now()) {
+        return fail("Link expiry time must be in the future", 422);
+      }
     }
 
     const updated = await prisma.visionLoopMeeting.update({

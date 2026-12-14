@@ -6,7 +6,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Building2,
   CalendarClock,
-  CheckCircle2,
   Clock,
   Loader2,
   Mail,
@@ -252,47 +251,69 @@ export default function PublicVisionLoopMeetPage() {
     await refetch();
   }
 
+  const inActiveCall = Boolean(
+    info && !info.linkExpired && isJoined && effectiveParticipant
+  );
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-background to-indigo-50/40 dark:from-slate-950 dark:via-background dark:to-indigo-950/20">
       {/* Top Navbar */}
-      <header className="border-b border-border bg-card/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            {info?.meeting.tenant.logo ? (
-              <CloudImage
-                src={info.meeting.tenant.logo}
-                alt={info.meeting.tenant.name}
-                width={36}
-                height={36}
-                className="h-9 w-9 rounded-xl object-cover"
-              />
-            ) : (
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
-                <Video className="h-4 w-4" />
-              </div>
-            )}
-            <div>
-              <p className="text-sm font-bold text-foreground">
-                {info?.meeting.tenant.name ?? "Sync360 VisionLoop"}
-              </p>
-              <p className="text-[11px] font-medium text-muted-foreground">
-                VisionLoop Direct Meet {info ? `• /meet/${info.meeting.short_code}` : ""}
-              </p>
+      <header className="sticky top-0 z-20 border-b border-border bg-card/85 backdrop-blur-md">
+        {inActiveCall && info ? (
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <h1 className="truncate text-base font-bold text-foreground sm:text-lg">
+                {info.meeting.title}
+              </h1>
+              <StatusBadge value={info.meeting.meeting_status} />
             </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            {info && (
-              <Badge variant="secondary" className="hidden font-mono sm:inline-flex">
-                {info.meeting.short_code}
-              </Badge>
-            )}
             <ThemeToggle />
           </div>
-        </div>
+        ) : (
+          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+            <div className="flex items-center gap-3">
+              {info?.meeting.tenant.logo ? (
+                <CloudImage
+                  src={info.meeting.tenant.logo}
+                  alt={info.meeting.tenant.name}
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 rounded-xl object-cover"
+                />
+              ) : (
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs">
+                  <Video className="h-4 w-4" />
+                </div>
+              )}
+              <div>
+                <p className="text-sm font-bold text-foreground">
+                  {info?.meeting.tenant.name ?? "Sync360 VisionLoop"}
+                </p>
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  VisionLoop Direct Meet {info ? `• /meet/${info.meeting.short_code}` : ""}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {info && (
+                <Badge variant="secondary" className="hidden font-mono sm:inline-flex">
+                  {info.meeting.short_code}
+                </Badge>
+              )}
+              <ThemeToggle />
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main
+        className={
+          inActiveCall
+            ? "mx-auto max-w-6xl px-3 py-3 sm:px-6 sm:py-5"
+            : "mx-auto max-w-6xl px-4 py-8 sm:px-6"
+        }
+      >
         {isLoading ? (
           <div className="flex min-h-[55vh] items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
@@ -326,38 +347,13 @@ export default function PublicVisionLoopMeetPage() {
             </CardContent>
           </Card>
         ) : isJoined && effectiveParticipant ? (
-          <div className="space-y-5">
-            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-lg font-bold sm:text-xl">
-                    {info.meeting.title}
-                  </h1>
-                  <StatusBadge value={info.meeting.meeting_status} />
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {info.meeting.batch
-                    ? `${info.meeting.batch.course.course_name} • ${info.meeting.batch.batch_name}`
-                    : "Open Academy Session"}{" "}
-                  • Host: {info.meeting.host_user.full_name}
-                </p>
-              </div>
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" />
-                <span>
-                  {effectiveParticipant.displayName} ({effectiveParticipant.roleLabel})
-                </span>
-              </div>
-            </div>
-
-            <VisionLoopStage
-              meetingId={info.meeting.id}
-              title={info.meeting.title}
-              displayName={effectiveParticipant.displayName}
-              roleLabel={effectiveParticipant.roleLabel}
-              onLeave={handleLeave}
-            />
-          </div>
+          <VisionLoopStage
+            meetingId={info.meeting.id}
+            title={info.meeting.title}
+            displayName={effectiveParticipant.displayName}
+            roleLabel={effectiveParticipant.roleLabel}
+            onLeave={handleLeave}
+          />
         ) : (
           <div className="mx-auto grid max-w-4xl gap-6 lg:grid-cols-5">
             {/* Left: Meeting Summary Card */}

@@ -767,6 +767,7 @@ model VisionLoopMeeting {
   join_requests VisionLoopJoinRequest[]
   peers         VisionLoopPeer[]
   signals       VisionLoopSignal[]
+  chat_messages VisionLoopMessage[]
 
   @@index([tenant_id, batch_id, created_at])
   @@index([short_code])
@@ -780,6 +781,7 @@ model VisionLoopPeer {
   role_label   String
   audio_on     Boolean  @default(true)
   video_on     Boolean  @default(true)
+  screen_on    Boolean  @default(false)
   last_seen_at DateTime @default(now())
   created_at   DateTime @default(now())
 
@@ -787,6 +789,20 @@ model VisionLoopPeer {
 
   @@unique([meeting_id, peer_key])
   @@index([meeting_id, last_seen_at])
+}
+
+model VisionLoopMessage {
+  id          String   @id @default(cuid())
+  meeting_id  String
+  sender_peer String
+  sender_name String
+  sender_role String
+  message     String
+  created_at  DateTime @default(now())
+
+  meeting VisionLoopMeeting @relation(fields: [meeting_id], references: [id], onDelete: Cascade)
+
+  @@index([meeting_id, created_at])
 }
 
 model VisionLoopSignal {

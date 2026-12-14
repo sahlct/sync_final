@@ -5,6 +5,7 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import { isMeetingLinkInactive } from "@/lib/visionloop";
 
 export async function GET(
   req: Request,
@@ -67,6 +68,9 @@ export async function GET(
               short_code: true,
               room_code: true,
               meeting_status: true,
+              status: true,
+              is_link_expired: true,
+              link_expires_at: true,
               batch: { select: { batch_name: true } },
             },
           },
@@ -74,8 +78,21 @@ export async function GET(
       }),
     ]);
 
+    const enriched = items.map((r) => ({
+      ...r,
+      meeting: {
+        id: r.meeting.id,
+        title: r.meeting.title,
+        short_code: r.meeting.short_code,
+        room_code: r.meeting.room_code,
+        meeting_status: r.meeting.meeting_status,
+        batch: r.meeting.batch,
+        meeting_link_expired: isMeetingLinkInactive(r.meeting).inactive,
+      },
+    }));
+
     return ok(
-      items,
+      enriched,
       "VisionLoop join requests fetched",
       buildPaginationMeta(page, limit, total)
     );

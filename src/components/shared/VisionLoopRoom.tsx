@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -9,7 +9,6 @@ import {
   Link2Off,
   Loader2,
   Radio,
-  RefreshCw,
   ShieldAlert,
   UserCheck,
   Users,
@@ -55,6 +54,7 @@ interface MeetingRoomDetail {
 }
 
 export function VisionLoopRoom() {
+  const router = useRouter();
   const { tenant, roomCode } = useParams<{ tenant: string; roomCode: string }>();
   const { session } = useAuth();
   const { toast } = useToast();
@@ -150,38 +150,20 @@ export function VisionLoopRoom() {
 
   const linkExpired =
     meeting.effective_link_expired ?? meeting.is_link_expired;
+  const meetingClosed =
+    linkExpired ||
+    meeting.meeting_status === "ENDED" ||
+    meeting.meeting_status === "CANCELLED";
   const pendingRequests = (meeting.join_requests ?? []).filter(
     (r) => r.request_status === "PENDING"
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         title={meeting.title}
-        description={`${
-          meeting.batch
-            ? `${meeting.batch.course.course_name} • ${meeting.batch.batch_name}`
-            : "Open Academy Session"
-        } • Short Link: /meet/${meeting.short_code}`}
         backHref={`/${tenant}/${portalLower}/visionloop`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge value={meeting.meeting_status} />
-            <Button type="button" variant="outline" size="sm" onClick={copyShortLink}>
-              <Copy className="h-3.5 w-3.5" /> Copy Short Link
-            </Button>
-            {isHostOrAdmin && meeting.meeting_status !== "LIVE" && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => patchMeetingMutation.mutate({ meeting_status: "LIVE" })}
-                className="bg-emerald-600 text-white hover:bg-emerald-700"
-              >
-                <Radio className="h-3.5 w-3.5" /> Go Live
-              </Button>
-            )}
-          </div>
-        }
+        actions={<StatusBadge value={meeting.meeting_status} />}
       />
 
       <div className="grid gap-5 lg:grid-cols-4">
@@ -191,11 +173,11 @@ export function VisionLoopRoom() {
             title={meeting.title}
             displayName={session?.user.full_name ?? "Sync360 User"}
             roleLabel={session?.activeRole.name ?? "Host"}
-            leaveLabel="End Meeting"
+            leaveLabel={isHostOrAdmin ? "End Meeting" : "Leave Room"}
             onLeave={
               isHostOrAdmin
                 ? () => patchMeetingMutation.mutate({ meeting_status: "ENDED" })
-                : undefined
+                : () => router.push(`/${tenant}/${portalLower}/visionloop`)
             }
           />
         </div>
@@ -228,28 +210,36 @@ export function VisionLoopRoom() {
                   <Copy className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <Button
-                type="button"
-                variant={linkExpired ? "default" : "destructive"}
-                size="sm"
-                className="w-full text-xs"
-                disabled={patchMeetingMutation.isPending}
-                onClick={() =>
-                  patchMeetingMutation.mutate({
-                    is_link_expired: !linkExpired,
-                  })
-                }
-              >
-                {linkExpired ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5" /> Reactivate Link
-                  </>
-                ) : (
-                  <>
-                    <Link2Off className="h-3.5 w-3.5" /> Expire Link Now
-                  </>
-                )}
-              </Button>
+              {isHostOrAdmin && !meetingClosed && meeting.meeting_status !== "LIVE" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => patchMeetingMutation.mutate({ meeting_status: "LIVE" })}
+                  className="w-full bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                >
+                  <Radio className="h-3.5 w-3.5" /> Go Live
+                </Button>
+              )}
+              {meetingClosed ? (
+                <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-2 text-center text-xs font-medium text-rose-600 dark:text-rose-400">
+                  Link Expired — Cannot be reactivated
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="w-full text-xs"
+                  disabled={patchMeetingMutation.isPending}
+                  onClick={() =>
+                    patchMeetingMutation.mutate({
+                      is_link_expired: true,
+                    })
+                  }
+                >
+                  <Link2Off className="h-3.5 w-3.5" /> Expire Link Now
+                </Button>
+              )}
             </div>
           )}
 
@@ -288,37 +278,41 @@ export function VisionLoopRoom() {
                           </p>
                         )}
                       </div>
-                      <div className="flex gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={reviewRequestMutation.isPending}
-                          onClick={() =>
-                            reviewRequestMutation.mutate({
-                              requestId: reqItem.id,
-                              action: "APPROVE",
-                            })
-                          }
-                          className="h-7 flex-1 bg-emerald-600 text-[11px] text-white hover:bg-emerald-700"
-                        >
-                          <Check className="h-3 w-3" /> Accept
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={reviewRequestMutation.isPending}
-                          onClick={() =>
-                            reviewRequestMutation.mutate({
-                              requestId: reqItem.id,
-                              action: "REJECT",
-                            })
-                          }
-                          className="h-7 flex-1 border-rose-500/30 text-[11px] text-rose-600 hover:bg-rose-500/10"
-                        >
-                          <X className="h-3 w-3" /> Decline
-                        </Button>
-                      </div>
+                      {meetingClosed ? (
+                        <StatusBadge value={reqItem.request_status} />
+                      ) : (
+                        <div className="flex gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={reviewRequestMutation.isPending}
+                            onClick={() =>
+                              reviewRequestMutation.mutate({
+                                requestId: reqItem.id,
+                                action: "APPROVE",
+                              })
+                            }
+                            className="h-7 flex-1 bg-emerald-600 text-[11px] text-white hover:bg-emerald-700"
+                          >
+                            <Check className="h-3 w-3" /> Accept
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={reviewRequestMutation.isPending}
+                            onClick={() =>
+                              reviewRequestMutation.mutate({
+                                requestId: reqItem.id,
+                                action: "REJECT",
+                              })
+                            }
+                            className="h-7 flex-1 border-rose-500/30 text-[11px] text-rose-600 hover:bg-rose-500/10"
+                          >
+                            <X className="h-3 w-3" /> Decline
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
