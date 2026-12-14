@@ -1,30 +1,47 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Check,
+  Copy,
+  Link2,
+  Link2Off,
   Loader2,
-  Mic,
-  MicOff,
-  PhoneOff,
   Radio,
+  RefreshCw,
   ShieldAlert,
+  UserCheck,
   Users,
-  Video,
-  VideoOff,
+  X,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { VisionLoopStage } from "@/components/shared/VisionLoopStage";
+
+interface MeetingJoinRequestItem {
+  id: string;
+  requester_name: string;
+  requester_email: string;
+  requester_phone: string | null;
+  request_note: string | null;
+  request_status: "PENDING" | "APPROVED" | "REJECTED";
+  created_at: string;
+}
 
 interface MeetingRoomDetail {
   id: string;
   title: string;
   description: string | null;
   room_code: string;
-  scheduled_start: string;
+  short_code: string;
+  scheduled_start: string | null;
+  link_expires_at: string | null;
+  is_link_expired: boolean;
+  effective_link_expired?: boolean;
   allow_parents: boolean;
   meeting_status: string;
   host_user: { id: string; full_name: string };
@@ -33,7 +50,8 @@ interface MeetingRoomDetail {
     course: { course_name: string };
     batch_coaches: Array<{ coach: { coach_name: string } }>;
     enrollments: Array<{ student: { std_name: string } }>;
-  };
+  } | null;
+  join_requests?: MeetingJoinRequestItem[];
 }
 
 export function VisionLoopRoom() {
@@ -42,13 +60,8 @@ export function VisionLoopRoom() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const portalLower = session?.activePortal.toLowerCase() ?? "admin";
-
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
-  const [useJitsiEmbed, setUseJitsiEmbed] = useState(false);
+  const isHostOrAdmin =
+    session?.activePortal === "ADMIN" || session?.activePortal === "COACH";
 
   const { data: meeting, isLoading, error } = useQuery({
     queryKey: ["visionloop-room", tenant, roomCode],
@@ -59,13 +72,17 @@ export function VisionLoopRoom() {
       return res.data;
     },
     retry: false,
+    refetchInterval: isHostOrAdmin ? 5000 : false,
   });
 
-  const statusMutation = useMutation({
-    mutationFn: (nextStatus: "LIVE" | "ENDED") =>
+  const patchMeetingMutation = useMutation({
+    mutationFn: (payload: {
+      meeting_status?: "LIVE" | "ENDED";
+      is_link_expired?: boolean;
+    }) =>
       apiRequest(`/api/tenant/${tenant}/visionloop/${meeting!.id}`, {
         method: "PATCH",
-        body: JSON.stringify({ meeting_status: nextStatus }),
+        body: JSON.stringify(payload),
       }),
     onSuccess: async (res) => {
       toast({ title: "Room updated", description: res.message, variant: "success" });
@@ -75,48 +92,40 @@ export function VisionLoopRoom() {
     },
   });
 
-  useEffect(() => {
-    let mounted = true;
-    async function startPreview() {
-      if (useJitsiEmbed || !meeting) return;
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: true,
-        });
-        if (!mounted) {
-          stream.getTracks().forEach((t) => t.stop());
-          return;
+  const reviewRequestMutation = useMutation({
+    mutationFn: (params: { requestId: string; action: "APPROVE" | "REJECT" }) =>
+      apiRequest(
+        `/api/tenant/${tenant}/visionloop/join-requests/${params.requestId}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ action: params.action }),
         }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-      } catch {
-        // Camera/mic might not be available on headless devices
-      }
+      ),
+    onSuccess: async (res) => {
+      toast({ title: "Request updated", description: res.message, variant: "success" });
+      await queryClient.invalidateQueries({
+        queryKey: ["visionloop-room", tenant, roomCode],
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed",
+        description: err instanceof Error ? err.message : "Could not update request",
+        variant: "error",
+      });
+    },
+  });
+
+  function copyShortLink() {
+    if (!meeting) return;
+    const url =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/meet/${meeting.short_code}`
+        : `/meet/${meeting.short_code}`;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(url);
+      toast({ title: "Short link copied", description: url, variant: "success" });
     }
-    startPreview();
-    return () => {
-      mounted = false;
-      streamRef.current?.getTracks().forEach((t) => t.stop());
-    };
-  }, [meeting, useJitsiEmbed]);
-
-  function toggleCam() {
-    const next = !camOn;
-    setCamOn(next);
-    streamRef.current?.getVideoTracks().forEach((t) => {
-      t.enabled = next;
-    });
-  }
-
-  function toggleMic() {
-    const next = !micOn;
-    setMicOn(next);
-    streamRef.current?.getAudioTracks().forEach((t) => {
-      t.enabled = next;
-    });
   }
 
   if (isLoading) {
@@ -139,148 +148,227 @@ export function VisionLoopRoom() {
     );
   }
 
-  const isHostOrAdmin =
-    session?.activePortal === "ADMIN" ||
-    session?.activePortal === "COACH";
+  const linkExpired =
+    meeting.effective_link_expired ?? meeting.is_link_expired;
+  const pendingRequests = (meeting.join_requests ?? []).filter(
+    (r) => r.request_status === "PENDING"
+  );
 
   return (
     <div className="space-y-5">
       <PageHeader
         title={meeting.title}
-        description={`${meeting.batch.course.course_name} • ${meeting.batch.batch_name} • Room: ${meeting.room_code}`}
+        description={`${
+          meeting.batch
+            ? `${meeting.batch.course.course_name} • ${meeting.batch.batch_name}`
+            : "Open Academy Session"
+        } • Short Link: /meet/${meeting.short_code}`}
         backHref={`/${tenant}/${portalLower}/visionloop`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge value={meeting.meeting_status} />
-            <button
-              type="button"
-              onClick={() => setUseJitsiEmbed((v) => !v)}
-              className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold hover:bg-muted"
-            >
-              {useJitsiEmbed ? "Use Local WebRTC Stage" : "Launch Multi-Peer Jitsi Bridge"}
-            </button>
+            <Button type="button" variant="outline" size="sm" onClick={copyShortLink}>
+              <Copy className="h-3.5 w-3.5" /> Copy Short Link
+            </Button>
             {isHostOrAdmin && meeting.meeting_status !== "LIVE" && (
-              <button
+              <Button
                 type="button"
-                onClick={() => statusMutation.mutate("LIVE")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                size="sm"
+                onClick={() => patchMeetingMutation.mutate({ meeting_status: "LIVE" })}
+                className="bg-emerald-600 text-white hover:bg-emerald-700"
               >
                 <Radio className="h-3.5 w-3.5" /> Go Live
-              </button>
+              </Button>
             )}
           </div>
         }
       />
 
       <div className="grid gap-5 lg:grid-cols-4">
-        <div className="space-y-4 lg:col-span-3">
-          <div className="relative aspect-video w-full overflow-hidden rounded-3xl border border-border bg-slate-950 shadow-xl">
-            {useJitsiEmbed ? (
-              <iframe
-                title={meeting.title}
-                src={`https://meet.jit.si/${encodeURIComponent(
-                  meeting.room_code
-                )}#userInfo.displayName=${encodeURIComponent(
-                  session?.user.full_name ?? "Sync360 User"
-                )}`}
-                allow="camera; microphone; fullscreen; display-capture; autoplay"
-                className="h-full w-full border-0"
-              />
-            ) : (
-              <>
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className={`h-full w-full object-cover ${
-                    camOn ? "opacity-100" : "opacity-0"
-                  }`}
-                />
-                {!camOn && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300">
-                    <VideoOff className="h-12 w-12" />
-                    <p className="mt-2 text-sm font-medium">Camera turned off</p>
-                  </div>
-                )}
-                <div className="absolute bottom-4 left-4 rounded-xl bg-black/65 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md">
-                  {session?.user.full_name} ({session?.activeRole.name})
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Controls Bar */}
-          <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-border bg-card p-3">
-            <button
-              type="button"
-              onClick={toggleMic}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold ${
-                micOn
-                  ? "bg-muted text-foreground"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              {micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-              {micOn ? "Mute" : "Unmute"}
-            </button>
-            <button
-              type="button"
-              onClick={toggleCam}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold ${
-                camOn
-                  ? "bg-muted text-foreground"
-                  : "bg-rose-600 text-white"
-              }`}
-            >
-              {camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
-              {camOn ? "Stop Video" : "Start Video"}
-            </button>
-            {isHostOrAdmin && (
-              <button
-                type="button"
-                onClick={() => statusMutation.mutate("ENDED")}
-                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
-              >
-                <PhoneOff className="h-4 w-4" /> End Meeting
-              </button>
-            )}
-          </div>
+        <div className="lg:col-span-3">
+          <VisionLoopStage
+            title={meeting.title}
+            roomCode={meeting.room_code}
+            displayName={session?.user.full_name ?? "Sync360 User"}
+            roleLabel={session?.activeRole.name ?? "Host"}
+            leaveLabel="End Meeting"
+            onLeave={
+              isHostOrAdmin
+                ? () => patchMeetingMutation.mutate({ meeting_status: "ENDED" })
+                : undefined
+            }
+          />
         </div>
 
-        {/* Participant Roster */}
-        <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
-          <div className="flex items-center gap-2 border-b border-border pb-3">
-            <Users className="h-4 w-4 text-indigo-500" />
-            <h3 className="text-sm font-bold">Authorized Participants</h3>
-          </div>
-          <div className="space-y-3 text-xs">
-            <div>
-              <p className="font-semibold text-muted-foreground">Host</p>
-              <p className="mt-1 font-medium">{meeting.host_user.full_name}</p>
+        {/* Right Sidebar: Short Link Controls, Waiting Room Requests, Participant Roster */}
+        <div className="space-y-4">
+          {isHostOrAdmin && (
+            <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Link2 className="h-4 w-4 text-indigo-500" />
+                  <h3 className="text-sm font-bold">Shareable Link</h3>
+                </div>
+                <StatusBadge
+                  value={linkExpired ? "EXPIRED" : "ACTIVE"}
+                  label={linkExpired ? "Expired" : "Active"}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-2.5 py-2 text-xs">
+                <span className="truncate font-mono text-indigo-600 dark:text-indigo-400">
+                  /meet/{meeting.short_code}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={copyShortLink}
+                  className="h-7 w-7 shrink-0"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <Button
+                type="button"
+                variant={linkExpired ? "default" : "destructive"}
+                size="sm"
+                className="w-full text-xs"
+                disabled={patchMeetingMutation.isPending}
+                onClick={() =>
+                  patchMeetingMutation.mutate({
+                    is_link_expired: !linkExpired,
+                  })
+                }
+              >
+                {linkExpired ? (
+                  <>
+                    <RefreshCw className="h-3.5 w-3.5" /> Reactivate Link
+                  </>
+                ) : (
+                  <>
+                    <Link2Off className="h-3.5 w-3.5" /> Expire Link Now
+                  </>
+                )}
+              </Button>
             </div>
-            <div>
-              <p className="font-semibold text-muted-foreground">Batch Coaches</p>
-              <ul className="mt-1 space-y-1">
-                {meeting.batch.batch_coaches.map((c, i) => (
-                  <li key={i}>{c.coach.coach_name}</li>
-                ))}
-              </ul>
+          )}
+
+          {isHostOrAdmin && (
+            <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-2">
+                  <UserCheck className="h-4 w-4 text-amber-500" />
+                  <h3 className="text-sm font-bold">Join Requests</h3>
+                </div>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  {pendingRequests.length}
+                </span>
+              </div>
+              {pendingRequests.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No pending guest requests right now.
+                </p>
+              ) : (
+                <div className="max-h-56 space-y-2.5 overflow-y-auto">
+                  {pendingRequests.map((reqItem) => (
+                    <div
+                      key={reqItem.id}
+                      className="space-y-2 rounded-xl border border-border bg-background p-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-foreground">
+                          {reqItem.requester_name}
+                        </p>
+                        <p className="truncate text-muted-foreground">
+                          {reqItem.requester_email}
+                        </p>
+                        {reqItem.request_note && (
+                          <p className="mt-1 italic text-muted-foreground">
+                            &ldquo;{reqItem.request_note}&rdquo;
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={reviewRequestMutation.isPending}
+                          onClick={() =>
+                            reviewRequestMutation.mutate({
+                              requestId: reqItem.id,
+                              action: "APPROVE",
+                            })
+                          }
+                          className="h-7 flex-1 bg-emerald-600 text-[11px] text-white hover:bg-emerald-700"
+                        >
+                          <Check className="h-3 w-3" /> Accept
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={reviewRequestMutation.isPending}
+                          onClick={() =>
+                            reviewRequestMutation.mutate({
+                              requestId: reqItem.id,
+                              action: "REJECT",
+                            })
+                          }
+                          className="h-7 flex-1 border-rose-500/30 text-[11px] text-rose-600 hover:bg-rose-500/10"
+                        >
+                          <X className="h-3 w-3" /> Decline
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <div>
-              <p className="font-semibold text-muted-foreground">
-                Enrolled Athletes ({meeting.batch.enrollments.length})
-              </p>
-              <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
-                {meeting.batch.enrollments.map((e, i) => (
-                  <li key={i}>{e.student.std_name}</li>
-                ))}
-              </ul>
+          )}
+
+          <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+              <Users className="h-4 w-4 text-indigo-500" />
+              <h3 className="text-sm font-bold">Authorized Participants</h3>
             </div>
-            <div className="rounded-xl bg-muted/60 p-2.5">
-              <p className="font-semibold">
-                Parents: {meeting.allow_parents ? "Invited" : "Restricted"}
-              </p>
+            <div className="space-y-3 text-xs">
+              <div>
+                <p className="font-semibold text-muted-foreground">Host</p>
+                <p className="mt-1 font-medium">{meeting.host_user.full_name}</p>
+              </div>
+              {meeting.batch ? (
+                <>
+                  <div>
+                    <p className="font-semibold text-muted-foreground">
+                      Batch Coaches
+                    </p>
+                    <ul className="mt-1 space-y-1">
+                      {meeting.batch.batch_coaches.map((c, i) => (
+                        <li key={i}>{c.coach.coach_name}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-muted-foreground">
+                      Enrolled Athletes ({meeting.batch.enrollments.length})
+                    </p>
+                    <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                      {meeting.batch.enrollments.map((e, i) => (
+                        <li key={i}>{e.student.std_name}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </>
+              ) : (
+                <p className="text-muted-foreground">
+                  Open academy session (all verified students can join by email; non-users can request access).
+                </p>
+              )}
+              <div className="rounded-xl bg-muted/60 p-2.5">
+                <p className="font-semibold">
+                  Parents: {meeting.allow_parents ? "Invited" : "Restricted"}
+                </p>
+              </div>
             </div>
           </div>
         </div>

@@ -45,6 +45,8 @@ export function StatusBadge({ value, label }: StatusBadgeProps) {
       case "INACTIVE":
       case "REJECTED":
       case "CANCELLED":
+      case "EXPIRED":
+      case "ENDED":
       case "ABSENT":
       case "REFUND":
       case "EXPENSE":

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import { isMeetingLinkInactive } from "@/lib/visionloop";
 
 export async function GET(
   req: Request,
@@ -14,17 +15,22 @@ export async function GET(
       allowedPortals: ["ADMIN", "COACH", "STUDENT", "PARENT"],
     });
 
+    const isHostOrAdmin =
+      ctx.activePortal === "ADMIN" || ctx.activePortal === "COACH";
+
     const meeting = await prisma.visionLoopMeeting.findFirst({
       where: {
         tenant_id: ctx.tenant!.id,
-        OR: [{ id }, { room_code: id }],
+        OR: [{ id }, { room_code: id }, { short_code: id }],
       },
       include: {
         batch: {
           include: {
             course: { select: { id: true, course_name: true } },
             batch_coaches: {
-              include: { coach: { select: { id: true, coach_name: true, user_id: true } } },
+              include: {
+                coach: { select: { id: true, coach_name: true, user_id: true } },
+              },
             },
             enrollments: {
               where: { status: 1 },
@@ -35,17 +41,32 @@ export async function GET(
           },
         },
         host_user: { select: { id: true, full_name: true, email: true } },
+        ...(isHostOrAdmin
+          ? {
+              join_requests: {
+                where: { status: 1 },
+                orderBy: { created_at: "desc" as const },
+              },
+            }
+          : {}),
       },
     });
 
     if (!meeting) return fail("Meeting not found", 404);
 
-    // Enforce participant authorization
+    if (!isHostOrAdmin) {
+      const linkState = isMeetingLinkInactive(meeting);
+      if (linkState.inactive) {
+        return fail(linkState.reason ?? "This meeting link is no longer active", 403);
+      }
+    }
+
+    // Enforce participant authorization when batch-restricted
     if (ctx.activePortal === "PARENT") {
       if (!meeting.allow_parents) {
         return fail("Parents are not allowed to join this meeting", 403);
       }
-      if (ctx.profileIds.parentId) {
+      if (meeting.batch && ctx.profileIds.parentId) {
         const links = await prisma.parentStudent.findMany({
           where: { parent_id: ctx.profileIds.parentId, status: 1 },
           select: { student_id: true },
@@ -55,17 +76,28 @@ export async function GET(
           childIds.has(e.student_id)
         );
         if (!hasChildInBatch) {
-          return fail("Your connected children are not enrolled in this meeting's batch", 403);
+          return fail(
+            "Your connected children are not enrolled in this meeting's batch",
+            403
+          );
         }
       }
-    } else if (ctx.activePortal === "STUDENT" && ctx.profileIds.studentId) {
+    } else if (
+      ctx.activePortal === "STUDENT" &&
+      meeting.batch &&
+      ctx.profileIds.studentId
+    ) {
       const enrolled = meeting.batch.enrollments.some(
         (e) => e.student_id === ctx.profileIds.studentId
       );
       if (!enrolled) {
         return fail("You are not enrolled in this meeting's batch", 403);
       }
-    } else if (ctx.activePortal === "COACH" && ctx.profileIds.coachId) {
+    } else if (
+      ctx.activePortal === "COACH" &&
+      meeting.batch &&
+      ctx.profileIds.coachId
+    ) {
       const coachesBatch = meeting.batch.batch_coaches.some(
         (bc) => bc.coach_id === ctx.profileIds.coachId
       );
@@ -74,7 +106,10 @@ export async function GET(
       }
     }
 
-    return ok(meeting);
+    return ok({
+      ...meeting,
+      effective_link_expired: isMeetingLinkInactive(meeting).inactive,
+    });
   } catch (err) {
     return handleApiError(err);
   }
@@ -83,8 +118,10 @@ export async function GET(
 const patchMeetingSchema = z.object({
   title: z.string().min(2).optional(),
   description: z.string().optional().nullable(),
-  scheduled_start: z.string().optional(),
+  scheduled_start: z.string().optional().nullable(),
   scheduled_end: z.string().optional().nullable(),
+  link_expires_at: z.string().optional().nullable(),
+  is_link_expired: z.boolean().optional(),
   allow_parents: z.boolean().optional(),
   meeting_status: z.enum(["SCHEDULED", "LIVE", "ENDED", "CANCELLED"]).optional(),
 });
@@ -109,18 +146,48 @@ export async function PATCH(
     if (!existing) return fail("Meeting not found", 404);
 
     const d = parsed.data;
+
+    // If reactivating an auto-expired link without setting a new expiry date, clear past expiry
+    let resolvedLinkExpiresAt: Date | null | undefined = undefined;
+    if (d.link_expires_at !== undefined) {
+      resolvedLinkExpiresAt = d.link_expires_at ? new Date(d.link_expires_at) : null;
+      if (resolvedLinkExpiresAt && Number.isNaN(resolvedLinkExpiresAt.getTime())) {
+        return fail("Invalid expiry date format", 422);
+      }
+    } else if (
+      d.is_link_expired === false &&
+      existing.link_expires_at &&
+      existing.link_expires_at.getTime() <= Date.now()
+    ) {
+      resolvedLinkExpiresAt = null;
+    }
+
     const updated = await prisma.visionLoopMeeting.update({
       where: { id },
       data: {
         ...(d.title ? { title: d.title.trim() } : {}),
         ...(d.description !== undefined ? { description: d.description } : {}),
-        ...(d.scheduled_start
-          ? { scheduled_start: new Date(d.scheduled_start) }
+        ...(d.scheduled_start !== undefined
+          ? {
+              scheduled_start: d.scheduled_start
+                ? new Date(d.scheduled_start)
+                : null,
+            }
           : {}),
         ...(d.scheduled_end !== undefined
-          ? { scheduled_end: d.scheduled_end ? new Date(d.scheduled_end) : null }
+          ? {
+              scheduled_end: d.scheduled_end ? new Date(d.scheduled_end) : null,
+            }
           : {}),
-        ...(d.allow_parents !== undefined ? { allow_parents: d.allow_parents } : {}),
+        ...(resolvedLinkExpiresAt !== undefined
+          ? { link_expires_at: resolvedLinkExpiresAt }
+          : {}),
+        ...(d.is_link_expired !== undefined
+          ? { is_link_expired: d.is_link_expired }
+          : {}),
+        ...(d.allow_parents !== undefined
+          ? { allow_parents: d.allow_parents }
+          : {}),
         ...(d.meeting_status ? { meeting_status: d.meeting_status } : {}),
         updated_by: ctx.user.id,
       },

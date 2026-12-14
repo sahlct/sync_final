@@ -8,18 +8,30 @@ import {
   parseTableQuery,
 } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
+import {
+  createUniqueShortMeetCode,
+  isMeetingLinkInactive,
+} from "@/lib/visionloop";
 
 const meetingSchema = z.object({
-  batch_id: z.string().min(1, "Batch is required"),
+  batch_id: z.string().optional().nullable(),
   title: z.string().min(2, "Meeting title is required"),
   description: z.string().optional().nullable(),
-  scheduled_start: z.string().min(1, "Start date/time is required"),
+  scheduled_start: z.string().optional().nullable(),
   scheduled_end: z.string().optional().nullable(),
+  link_expires_at: z.string().optional().nullable(),
+  is_link_expired: z.boolean().optional(),
   allow_parents: z.boolean().default(false),
   meeting_status: z
     .enum(["SCHEDULED", "LIVE", "ENDED", "CANCELLED"])
-    .default("SCHEDULED"),
+    .optional(),
 });
+
+function parseOptionalDate(val?: string | null): Date | null | "INVALID" {
+  if (!val || !val.trim()) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? "INVALID" : d;
+}
 
 export async function GET(
   req: Request,
@@ -47,6 +59,7 @@ export async function GET(
         OR: [
           { host_user_id: ctx.user.id },
           { batch_id: { in: cb.map((b) => b.batch_id) } },
+          { batch_id: null },
         ],
       };
     } else if (ctx.activePortal === "STUDENT" && ctx.profileIds.studentId) {
@@ -54,7 +67,12 @@ export async function GET(
         where: { student_id: ctx.profileIds.studentId, status: 1 },
         select: { batch_id: true },
       });
-      portalFilter = { batch_id: { in: enr.map((e) => e.batch_id) } };
+      portalFilter = {
+        OR: [
+          { batch_id: { in: enr.map((e) => e.batch_id) } },
+          { batch_id: null },
+        ],
+      };
     } else if (ctx.activePortal === "PARENT" && ctx.profileIds.parentId) {
       const children = await prisma.parentStudent.findMany({
         where: { parent_id: ctx.profileIds.parentId, status: 1 },
@@ -70,24 +88,32 @@ export async function GET(
       // Parents can ONLY join meetings where allow_parents is explicitly enabled
       portalFilter = {
         allow_parents: true,
-        batch_id: { in: enr.map((e) => e.batch_id) },
+        OR: [
+          { batch_id: { in: enr.map((e) => e.batch_id) } },
+          { batch_id: null },
+        ],
       };
     }
+
+    const searchClause = search
+      ? {
+          OR: [
+            { title: { contains: search, mode: "insensitive" as const } },
+            { room_code: { contains: search, mode: "insensitive" as const } },
+            { short_code: { contains: search, mode: "insensitive" as const } },
+          ],
+        }
+      : undefined;
 
     const where = {
       tenant_id: ctx.tenant!.id,
       status: 1,
-      ...portalFilter,
-      ...(batchId ? { batch_id: batchId } : {}),
-      ...(statusFilter ? { meeting_status: statusFilter } : {}),
-      ...(search
-        ? {
-            OR: [
-              { title: { contains: search, mode: "insensitive" as const } },
-              { room_code: { contains: search, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
+      AND: [
+        portalFilter,
+        ...(batchId ? [{ batch_id: batchId }] : []),
+        ...(statusFilter ? [{ meeting_status: statusFilter }] : []),
+        ...(searchClause ? [searchClause] : []),
+      ],
     };
 
     const [total, items] = await Promise.all([
@@ -96,7 +122,7 @@ export async function GET(
         where,
         skip,
         take: limit,
-        orderBy: { scheduled_start: "desc" },
+        orderBy: { created_at: "desc" },
         include: {
           batch: {
             select: {
@@ -106,12 +132,21 @@ export async function GET(
             },
           },
           host_user: { select: { id: true, full_name: true, email: true } },
+          join_requests: {
+            where: { request_status: "PENDING", status: 1 },
+            select: { id: true },
+          },
         },
       }),
     ]);
 
+    const enriched = items.map((m) => ({
+      ...m,
+      effective_link_expired: isMeetingLinkInactive(m).inactive,
+    }));
+
     return ok(
-      items,
+      enriched,
       "VisionLoop meetings fetched",
       buildPaginationMeta(page, limit, total)
     );
@@ -137,39 +172,70 @@ export async function POST(
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
     const d = parsed.data;
-    const batch = await prisma.batch.findFirst({
-      where: { id: d.batch_id, tenant_id: ctx.tenant!.id },
-    });
-    if (!batch) return fail("Batch not found", 404);
+    const batchIdClean = d.batch_id?.trim() || null;
+
+    if (batchIdClean) {
+      const batch = await prisma.batch.findFirst({
+        where: { id: batchIdClean, tenant_id: ctx.tenant!.id },
+        select: { id: true },
+      });
+      if (!batch) return fail("Batch not found", 404);
+    }
+
+    const scheduledStart = parseOptionalDate(d.scheduled_start);
+    const scheduledEnd = parseOptionalDate(d.scheduled_end);
+    const linkExpiresAt = parseOptionalDate(d.link_expires_at);
+
+    if (
+      scheduledStart === "INVALID" ||
+      scheduledEnd === "INVALID" ||
+      linkExpiresAt === "INVALID"
+    ) {
+      return fail("Invalid date/time format provided", 422);
+    }
 
     const roomCode = `sync360-${ctx.tenant!.slug}-${crypto
       .randomUUID()
       .slice(0, 8)}`;
+    const shortCode = await createUniqueShortMeetCode();
 
     const meeting = await prisma.visionLoopMeeting.create({
       data: {
         tenant_id: ctx.tenant!.id,
-        batch_id: batch.id,
+        batch_id: batchIdClean,
         host_user_id: ctx.user.id,
         title: d.title.trim(),
-        description: d.description || null,
+        description: d.description?.trim() || null,
         room_code: roomCode,
-        scheduled_start: new Date(d.scheduled_start),
-        scheduled_end: d.scheduled_end ? new Date(d.scheduled_end) : null,
+        short_code: shortCode,
+        scheduled_start: scheduledStart,
+        scheduled_end: scheduledEnd,
+        link_expires_at: linkExpiresAt,
+        is_link_expired: d.is_link_expired ?? false,
         allow_parents: d.allow_parents,
-        meeting_status: d.meeting_status,
+        meeting_status: d.meeting_status ?? (scheduledStart ? "SCHEDULED" : "LIVE"),
         provider: "WEBRTC_JITSI",
         status: 1,
         created_by: ctx.user.id,
         updated_by: ctx.user.id,
       },
       include: {
-        batch: { select: { id: true, batch_name: true } },
-        host_user: { select: { id: true, full_name: true } },
+        batch: {
+          select: {
+            id: true,
+            batch_name: true,
+            course: { select: { id: true, course_name: true } },
+          },
+        },
+        host_user: { select: { id: true, full_name: true, email: true } },
+        join_requests: {
+          where: { request_status: "PENDING", status: 1 },
+          select: { id: true },
+        },
       },
     });
 
-    return ok(meeting, "VisionLoop meeting created", undefined, 201);
+    return ok(meeting, "VisionLoop meeting created with short link", undefined, 201);
   } catch (err) {
     return handleApiError(err);
   }

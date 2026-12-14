@@ -617,6 +617,7 @@ async function main() {
         title: "Pre-Tournament Tactical Briefing",
         description: "Video breakdown + Q&A with parents and athletes.",
         room_code: "sync360-apex-u14-briefing",
+        short_code: "apx-u14b",
         scheduled_start: new Date(Date.now() + 86400000),
         scheduled_end: new Date(Date.now() + 90000000),
         allow_parents: true,

@@ -6,9 +6,10 @@ const TENANT_PORTAL_REGEX = /^\/([^/]+)\/(admin|coach|student|parent)(\/|$)/;
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip static, API routes (each API enforces strict auth + RBAC directly), and login pages
+  // Skip static, API routes, and public short meeting rooms (/meet/{code})
   if (
     pathname.startsWith("/api") ||
+    pathname.startsWith("/meet") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/uploads") ||
     pathname === "/favicon.ico"

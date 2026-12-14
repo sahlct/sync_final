@@ -6,6 +6,7 @@ import type { PortalType } from "@prisma/client";
 
 export const ACCESS_COOKIE_NAME = "sync360_access";
 export const REFRESH_COOKIE_NAME = "sync360_refresh";
+export const VISIONLOOP_GUEST_COOKIE_NAME = "sync360_meet_guest";
 
 const ACCESS_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET ??
@@ -42,6 +43,17 @@ export interface RoleSelectionPayload {
   tenantId: string;
   tenantSlug: string;
   tokenType: "role_selection";
+}
+
+export interface VisionLoopGuestPayload {
+  meetingId: string;
+  tenantId: string;
+  roomCode: string;
+  shortCode: string;
+  email: string;
+  displayName: string;
+  roleLabel: string;
+  tokenType: "visionloop_guest";
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -119,6 +131,67 @@ export async function verifyRoleSelectionToken(
   } catch {
     return null;
   }
+}
+
+export async function signVisionLoopGuestToken(
+  payload: Omit<VisionLoopGuestPayload, "tokenType">
+): Promise<string> {
+  return new SignJWT({ ...payload, tokenType: "visionloop_guest" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("12h")
+    .sign(ACCESS_SECRET);
+}
+
+export async function verifyVisionLoopGuestToken(
+  token: string
+): Promise<VisionLoopGuestPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, ACCESS_SECRET);
+    if (payload.tokenType !== "visionloop_guest") return null;
+    return payload as unknown as VisionLoopGuestPayload;
+  } catch {
+    return null;
+  }
+}
+
+export async function getVisionLoopGuestFromRequest(
+  req?: NextRequest | Request
+): Promise<VisionLoopGuestPayload | null> {
+  let token: string | null = null;
+  if (req && "cookies" in req && typeof req.cookies?.get === "function") {
+    token = req.cookies.get(VISIONLOOP_GUEST_COOKIE_NAME)?.value ?? null;
+  }
+  if (!token) {
+    try {
+      const cookieStore = await cookies();
+      token = cookieStore.get(VISIONLOOP_GUEST_COOKIE_NAME)?.value ?? null;
+    } catch {
+      token = null;
+    }
+  }
+  if (!token) return null;
+  return verifyVisionLoopGuestToken(token);
+}
+
+export function setVisionLoopGuestCookie(res: NextResponse, token: string) {
+  const isProd = process.env.NODE_ENV === "production";
+  res.cookies.set(VISIONLOOP_GUEST_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isProd,
+    path: "/",
+    maxAge: 60 * 60 * 12,
+  });
+}
+
+export function clearVisionLoopGuestCookie(res: NextResponse) {
+  res.cookies.set(VISIONLOOP_GUEST_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
 }
 
 export async function extractAccessToken(
