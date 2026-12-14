@@ -187,8 +187,8 @@ export function VisionLoopRoom() {
       <div className="grid gap-5 lg:grid-cols-4">
         <div className="lg:col-span-3">
           <VisionLoopStage
+            meetingId={meeting.id}
             title={meeting.title}
-            roomCode={meeting.room_code}
             displayName={session?.user.full_name ?? "Sync360 User"}
             roleLabel={session?.activeRole.name ?? "Host"}
             leaveLabel="End Meeting"

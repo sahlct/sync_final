@@ -351,8 +351,8 @@ export default function PublicVisionLoopMeetPage() {
             </div>
 
             <VisionLoopStage
+              meetingId={info.meeting.id}
               title={info.meeting.title}
-              roomCode={info.meeting.room_code}
               displayName={effectiveParticipant.displayName}
               roleLabel={effectiveParticipant.roleLabel}
               onLeave={handleLeave}

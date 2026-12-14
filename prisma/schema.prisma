@@ -765,9 +765,42 @@ model VisionLoopMeeting {
   batch         Batch?                  @relation(fields: [batch_id], references: [id], onDelete: SetNull)
   host_user     User                    @relation(fields: [host_user_id], references: [id], onDelete: Cascade)
   join_requests VisionLoopJoinRequest[]
+  peers         VisionLoopPeer[]
+  signals       VisionLoopSignal[]
 
   @@index([tenant_id, batch_id, created_at])
   @@index([short_code])
+}
+
+model VisionLoopPeer {
+  id           String   @id @default(cuid())
+  meeting_id   String
+  peer_key     String
+  display_name String
+  role_label   String
+  audio_on     Boolean  @default(true)
+  video_on     Boolean  @default(true)
+  last_seen_at DateTime @default(now())
+  created_at   DateTime @default(now())
+
+  meeting VisionLoopMeeting @relation(fields: [meeting_id], references: [id], onDelete: Cascade)
+
+  @@unique([meeting_id, peer_key])
+  @@index([meeting_id, last_seen_at])
+}
+
+model VisionLoopSignal {
+  id         String   @id @default(cuid())
+  meeting_id String
+  from_peer  String
+  to_peer    String
+  kind       String
+  payload    Json
+  created_at DateTime @default(now())
+
+  meeting VisionLoopMeeting @relation(fields: [meeting_id], references: [id], onDelete: Cascade)
+
+  @@index([meeting_id, to_peer, created_at])
 }
 
 model VisionLoopJoinRequest {
