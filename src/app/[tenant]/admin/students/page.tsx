@@ -17,6 +17,7 @@ import { CloudImage } from "@/components/ui/CloudImage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LocationSelector } from "@/components/ui/LocationSelector";
 import { AppSelect } from "@/components/ui/select";
 
 interface StudentRow {
@@ -381,27 +382,20 @@ export default function StudentsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>City</Label>
-              <Input
-                value={form.city}
-                onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>State</Label>
-              <Input
-                value={form.state}
-                onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Country</Label>
-              <Input
-                value={form.country}
-                onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
-              />
-            </div>
+            <LocationSelector
+              className="sm:col-span-2"
+              country={form.country}
+              state={form.state}
+              city={form.city}
+              onChange={(loc) =>
+                setForm((f) => ({
+                  ...f,
+                  country: loc.country,
+                  state: loc.state,
+                  city: loc.city,
+                }))
+              }
+            />
             <div className="space-y-1.5">
               <Label>Status</Label>
               <AppSelect

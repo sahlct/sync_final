@@ -67,6 +67,9 @@ export type EmailVerificationResult =
       displayName: string;
       roleLabel: string;
       email: string;
+      participantType: "INTERNAL" | "GUEST";
+      userId: string | null;
+      phone: string | null;
     }
   | {
       verified: false;
@@ -108,7 +111,7 @@ export async function verifyMeetingParticipantByEmail(
         },
       ],
     },
-    select: { id: true, full_name: true },
+    select: { id: true, full_name: true, phone: true },
   });
   if (adminOrHost) {
     return {
@@ -116,6 +119,9 @@ export async function verifyMeetingParticipantByEmail(
       displayName: adminOrHost.full_name,
       roleLabel: adminOrHost.id === meeting.host_user_id ? "Host" : "Admin",
       email,
+      participantType: "INTERNAL",
+      userId: adminOrHost.id,
+      phone: adminOrHost.phone ?? null,
     };
   }
 
@@ -133,7 +139,7 @@ export async function verifyMeetingParticipantByEmail(
           }
         : {}),
     },
-    select: { std_name: true },
+    select: { std_name: true, user_id: true, contact_no: true },
   });
   if (student) {
     return {
@@ -141,6 +147,9 @@ export async function verifyMeetingParticipantByEmail(
       displayName: student.std_name,
       roleLabel: "Student",
       email,
+      participantType: "INTERNAL",
+      userId: student.user_id,
+      phone: student.contact_no ?? null,
     };
   }
 
@@ -158,7 +167,7 @@ export async function verifyMeetingParticipantByEmail(
           }
         : {}),
     },
-    select: { coach_name: true },
+    select: { coach_name: true, user_id: true, contact_no: true },
   });
   if (coach) {
     return {
@@ -166,6 +175,9 @@ export async function verifyMeetingParticipantByEmail(
       displayName: coach.coach_name,
       roleLabel: "Coach",
       email,
+      participantType: "INTERNAL",
+      userId: coach.user_id,
+      phone: coach.contact_no ?? null,
     };
   }
 
@@ -192,7 +204,7 @@ export async function verifyMeetingParticipantByEmail(
             }
           : {}),
       },
-      select: { name: true },
+      select: { name: true, user_id: true, contact_no: true },
     });
     if (parent) {
       return {
@@ -200,6 +212,9 @@ export async function verifyMeetingParticipantByEmail(
         displayName: parent.name,
         roleLabel: "Parent",
         email,
+        participantType: "INTERNAL",
+        userId: parent.user_id,
+        phone: parent.contact_no ?? null,
       };
     }
   }
@@ -219,8 +234,11 @@ export async function verifyMeetingParticipantByEmail(
       return {
         verified: true,
         displayName: joinReq.requester_name,
-        roleLabel: "Approved Guest",
+        roleLabel: "Guest",
         email,
+        participantType: "GUEST",
+        userId: null,
+        phone: joinReq.requester_phone ?? null,
       };
     }
     if (
@@ -236,4 +254,161 @@ export async function verifyMeetingParticipantByEmail(
   }
 
   return { verified: false, requestStatus: null, request: null };
+}
+
+export interface VisionLoopParticipantLogInput {
+  peer_key: string;
+  user_id: string | null;
+  email: string | null;
+  phone: string | null;
+  display_name: string;
+  role_label: string;
+  participant_type: string;
+  joined_at: Date;
+  last_active_at: Date;
+  left_at: Date | null;
+}
+
+export interface AggregatedParticipantSummary {
+  key: string;
+  user_id: string | null;
+  email: string | null;
+  phone: string | null;
+  display_name: string;
+  role_label: string;
+  participant_type: "INTERNAL" | "GUEST";
+  joined_at: Date;
+  left_at: Date;
+  duration_seconds: number;
+  sessions_count: number;
+}
+
+export function summarizeVisionLoopHistory(
+  meeting: {
+    actual_started_at: Date | null;
+    actual_ended_at: Date | null;
+    scheduled_start: Date | null;
+    scheduled_end: Date | null;
+    link_expires_at: Date | null;
+    is_link_expired: boolean;
+    meeting_status: string;
+    updated_at: Date;
+  },
+  logs: VisionLoopParticipantLogInput[],
+  joinRequests: Array<{ request_status: string }>
+) {
+  const effectiveMeetingEnd =
+    meeting.actual_ended_at ??
+    (meeting.meeting_status === "ENDED" ||
+    meeting.meeting_status === "CANCELLED"
+      ? meeting.updated_at
+      : meeting.link_expires_at && meeting.link_expires_at.getTime() <= Date.now()
+        ? meeting.link_expires_at
+        : meeting.is_link_expired
+          ? meeting.updated_at
+          : null);
+
+  const grouped = new Map<string, AggregatedParticipantSummary>();
+
+  for (const log of logs) {
+    const rawEnd = log.left_at ?? log.last_active_at;
+    const clampedEnd =
+      effectiveMeetingEnd && rawEnd.getTime() > effectiveMeetingEnd.getTime() + 60_000
+        ? effectiveMeetingEnd
+        : rawEnd;
+    const sessionSec = Math.max(
+      0,
+      Math.round((clampedEnd.getTime() - log.joined_at.getTime()) / 1000)
+    );
+
+    const normalizedEmail = log.email?.trim().toLowerCase() || null;
+    const personKey = log.user_id
+      ? `u:${log.user_id}`
+      : normalizedEmail
+        ? `e:${normalizedEmail}`
+        : `p:${log.display_name.trim().toLowerCase()}:${log.role_label.trim().toLowerCase()}`;
+
+    const participantType: "INTERNAL" | "GUEST" =
+      log.participant_type === "GUEST" ? "GUEST" : "INTERNAL";
+
+    const existing = grouped.get(personKey);
+    if (!existing) {
+      grouped.set(personKey, {
+        key: personKey,
+        user_id: log.user_id,
+        email: normalizedEmail,
+        phone: log.phone,
+        display_name: log.display_name,
+        role_label: log.role_label,
+        participant_type: participantType,
+        joined_at: log.joined_at,
+        left_at: clampedEnd,
+        duration_seconds: sessionSec,
+        sessions_count: 1,
+      });
+    } else {
+      if (log.joined_at.getTime() < existing.joined_at.getTime()) {
+        existing.joined_at = log.joined_at;
+      }
+      if (clampedEnd.getTime() > existing.left_at.getTime()) {
+        existing.left_at = clampedEnd;
+      }
+      existing.duration_seconds += sessionSec;
+      existing.sessions_count += 1;
+      if (!existing.phone && log.phone) existing.phone = log.phone;
+      if (!existing.email && normalizedEmail) existing.email = normalizedEmail;
+      if (participantType === "INTERNAL") {
+        existing.participant_type = "INTERNAL";
+      }
+    }
+  }
+
+  const participants = Array.from(grouped.values()).sort(
+    (a, b) => a.joined_at.getTime() - b.joined_at.getTime()
+  );
+
+  const earliestJoin =
+    participants.length > 0 ? participants[0].joined_at : null;
+  const latestLeave = participants.reduce<Date | null>(
+    (acc, p) => (!acc || p.left_at.getTime() > acc.getTime() ? p.left_at : acc),
+    null
+  );
+
+  const startedAt = meeting.actual_started_at ?? earliestJoin ?? meeting.scheduled_start;
+  const endedAt =
+    meeting.actual_ended_at ?? latestLeave ?? effectiveMeetingEnd ?? meeting.scheduled_end;
+
+  let durationSeconds = 0;
+  if (meeting.actual_started_at || participants.length > 0) {
+    const boundStart = meeting.actual_started_at ?? earliestJoin;
+    const boundEnd =
+      meeting.actual_ended_at && latestLeave && meeting.actual_ended_at.getTime() < latestLeave.getTime()
+        ? meeting.actual_ended_at
+        : latestLeave ?? meeting.actual_ended_at ?? effectiveMeetingEnd;
+    if (boundStart && boundEnd) {
+      durationSeconds = Math.max(
+        0,
+        Math.round((boundEnd.getTime() - boundStart.getTime()) / 1000)
+      );
+    }
+  }
+
+  const outsideUsersCount = participants.filter(
+    (p) => p.participant_type === "GUEST"
+  ).length;
+  const internalUsersCount = participants.length - outsideUsersCount;
+
+  return {
+    started_at: startedAt,
+    ended_at: endedAt,
+    duration_seconds: durationSeconds,
+    joined_users_count: participants.length,
+    internal_users_count: internalUsersCount,
+    outside_users_count: outsideUsersCount,
+    requested_count: joinRequests.length,
+    accepted_count: joinRequests.filter((r) => r.request_status === "APPROVED").length,
+    rejected_count: joinRequests.filter((r) => r.request_status === "REJECTED").length,
+    pending_count: joinRequests.filter((r) => r.request_status === "PENDING").length,
+    participants,
+  };
 }

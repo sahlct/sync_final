@@ -82,3 +82,18 @@ export function formatMoney(
     return `${currency} ${num.toFixed(2)}`;
   }
 }
+
+export function formatDurationSeconds(totalSeconds: number | null | undefined): string {
+  const sec = Math.max(0, Math.round(Number(totalSeconds ?? 0)));
+  if (sec === 0) return "0m";
+  const hours = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  if (mins > 0) {
+    return remSec > 0 && mins < 10 ? `${mins}m ${remSec}s` : `${mins}m`;
+  }
+  return `${remSec}s`;
+}

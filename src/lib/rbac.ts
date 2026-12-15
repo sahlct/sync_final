@@ -39,6 +39,7 @@ export interface AuthContext {
     logo: string | null;
     timezone: string;
     currency: string;
+    country: string | null;
   } | null;
   activePortal: PortalType;
   activeRole: {
@@ -91,6 +92,7 @@ export async function resolveAuthContext(
         logo: true,
         timezone: true,
         currency: true,
+        country: true,
         status: true,
       },
     });
@@ -103,6 +105,7 @@ export async function resolveAuthContext(
       logo: t.logo,
       timezone: t.timezone || "UTC",
       currency: t.currency || "USD",
+      country: t.country ?? null,
     };
   }
 
@@ -214,7 +217,7 @@ export async function requireAuth(
 export async function getDynamicSidebarForContext(
   ctx: AuthContext
 ): Promise<SidebarNodeDTO[]> {
-  const items = await prisma.sidebarMenuItem.findMany({
+  let items = await prisma.sidebarMenuItem.findMany({
     where: {
       tenant_id: ctx.tenant?.id ?? null,
       portal_type: ctx.activePortal,
@@ -222,6 +225,63 @@ export async function getDynamicSidebarForContext(
     },
     orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
   });
+
+  // Auto-upgrade legacy flat "VisionLoop" sidebar node for existing tenants into Meetings + Meeting History
+  if (ctx.tenant && ctx.activePortal !== "SUPERADMIN") {
+    const flatVisionLoop = items.find(
+      (i) =>
+        !i.parent_id &&
+        i.title === "VisionLoop" &&
+        Boolean(i.route_path) &&
+        !items.some((c) => c.parent_id === i.id)
+    );
+    if (flatVisionLoop) {
+      const portalLower = ctx.activePortal.toLowerCase();
+      const permCode =
+        flatVisionLoop.permission_code ?? `${portalLower}.visionloop.view`;
+      await prisma.$transaction(async (tx) => {
+        await tx.sidebarMenuItem.update({
+          where: { id: flatVisionLoop.id },
+          data: { route_path: null },
+        });
+        await tx.sidebarMenuItem.createMany({
+          data: [
+            {
+              tenant_id: ctx.tenant!.id,
+              portal_type: ctx.activePortal,
+              parent_id: flatVisionLoop.id,
+              title: "Meetings",
+              route_path: `/${portalLower}/visionloop`,
+              icon: "Video",
+              permission_code: permCode,
+              sort_order: 1,
+              status: 1,
+            },
+            {
+              tenant_id: ctx.tenant!.id,
+              portal_type: ctx.activePortal,
+              parent_id: flatVisionLoop.id,
+              title: "Meeting History",
+              route_path: `/${portalLower}/visionloop/history`,
+              icon: "History",
+              permission_code: permCode,
+              sort_order: 2,
+              status: 1,
+            },
+          ],
+        });
+      });
+
+      items = await prisma.sidebarMenuItem.findMany({
+        where: {
+          tenant_id: ctx.tenant.id,
+          portal_type: ctx.activePortal,
+          status: 1,
+        },
+        orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
+      });
+    }
+  }
 
   const permSet = new Set(ctx.permissions);
   const canSee = (permCode: string | null) =>

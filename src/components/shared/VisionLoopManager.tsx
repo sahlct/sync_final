@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,8 +9,10 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  History,
   Link2,
   Link2Off,
+  Loader2,
   Plus,
   Trash2,
   UserCheck,
@@ -30,7 +32,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { formatTenantDateTime } from "@/lib/timezone";
 
@@ -54,6 +55,7 @@ interface MeetingRow {
   } | null;
   host_user: { id: string; full_name: string };
   join_requests?: Array<{ id: string }>;
+  requested_count?: number;
 }
 
 interface JoinRequestRow {
@@ -106,9 +108,7 @@ export function VisionLoopManager() {
     session?.activePortal === "ADMIN" || session?.activePortal === "COACH";
   const canDelete = session?.activePortal === "ADMIN";
 
-  const [activeTab, setActiveTab] = useState<"meetings" | "requests">("meetings");
-
-  // Meetings table state
+  // Active meetings table state
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [search, setSearch] = useState("");
@@ -117,12 +117,7 @@ export function VisionLoopManager() {
   const [linkManageTarget, setLinkManageTarget] = useState<MeetingRow | null>(null);
   const [linkExpiryInput, setLinkExpiryInput] = useState("");
   const [shareTarget, setShareTarget] = useState<MeetingRow | null>(null);
-
-  // Join requests table state
-  const [reqPage, setReqPage] = useState(1);
-  const [reqLimit, setReqLimit] = useState(10);
-  const [reqSearch, setReqSearch] = useState("");
-  const [reqStatusFilter, setReqStatusFilter] = useState("");
+  const [requestsTarget, setRequestsTarget] = useState<MeetingRow | null>(null);
 
   const [form, setForm] = useState({
     batch_id: "",
@@ -145,44 +140,21 @@ export function VisionLoopManager() {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ["visionloop", tenant, { page, limit, search }],
+    queryKey: ["visionloop", tenant, "active", { page, limit, search }],
     queryFn: () => {
-      const qs = buildQueryString({ page, limit, search });
+      const qs = buildQueryString({ page, limit, search, scope: "active" });
       return apiRequest<MeetingRow[]>(`/api/tenant/${tenant}/visionloop${qs}`);
     },
   });
 
-  const { data: joinReqRes, isLoading: reqLoading } = useQuery({
-    queryKey: [
-      "visionloop",
-      tenant,
-      "join-requests",
-      { reqPage, reqLimit, reqSearch, reqStatusFilter },
-    ],
-    enabled: canCreate,
-    queryFn: () => {
-      const qs = buildQueryString({
-        page: reqPage,
-        limit: reqLimit,
-        search: reqSearch,
-        request_status: reqStatusFilter,
-      });
-      return apiRequest<JoinRequestRow[]>(
-        `/api/tenant/${tenant}/visionloop/join-requests${qs}`
-      );
-    },
-    refetchInterval: canCreate ? 8000 : false,
+  const { data: modalRequestsRes, isLoading: modalReqLoading } = useQuery({
+    queryKey: ["visionloop", tenant, "meeting-requests", requestsTarget?.id],
+    enabled: canCreate && Boolean(requestsTarget),
+    queryFn: () =>
+      apiRequest<JoinRequestRow[]>(
+        `/api/tenant/${tenant}/visionloop/join-requests?meeting_id=${requestsTarget!.id}&limit=50`
+      ),
   });
-
-  const pendingReqCount = useMemo(() => {
-    const meetingPending = (data?.data ?? []).reduce(
-      (acc, m) => acc + (m.join_requests?.length ?? 0),
-      0
-    );
-    if (meetingPending > 0) return meetingPending;
-    return (joinReqRes?.data ?? []).filter((r) => r.request_status === "PENDING")
-      .length;
-  }, [data, joinReqRes]);
 
   function copyShortLink(shortCode: string) {
     const url = getShortMeetUrl(shortCode);
@@ -326,7 +298,7 @@ export function VisionLoopManager() {
                 <Badge
                   variant="warning"
                   className="cursor-pointer text-[10px]"
-                  onClick={() => setActiveTab("requests")}
+                  onClick={() => setRequestsTarget(r)}
                 >
                   {pendingCount} waiting
                 </Badge>
@@ -418,8 +390,23 @@ export function VisionLoopManager() {
       className: "text-right",
       render: (r) => {
         const expired = computeIsLinkExpired(r);
+        const totalReqs = r.requested_count ?? r.join_requests?.length ?? 0;
+        const pendingReqs = r.join_requests?.length ?? 0;
         return (
           <div className="flex items-center justify-end gap-1.5">
+            {canCreate && totalReqs > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                title="View Join Requests for this Meeting"
+                onClick={() => setRequestsTarget(r)}
+                className="text-xs"
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                Requests{pendingReqs > 0 ? ` (${pendingReqs})` : ""}
+              </Button>
+            )}
             {canCreate && !expired && (
               <Button
                 type="button"
@@ -470,219 +457,157 @@ export function VisionLoopManager() {
     },
   ];
 
-  const requestColumns: DataTableColumn<JoinRequestRow>[] = [
-    {
-      key: "requester",
-      header: "Requester",
-      render: (r) => (
-        <div className="text-xs">
-          <p className="font-semibold text-foreground">{r.requester_name}</p>
-          <p className="text-muted-foreground">{r.requester_email}</p>
-          {r.requester_phone && (
-            <p className="text-muted-foreground">{r.requester_phone}</p>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "meeting",
-      header: "Requested Meeting",
-      render: (r) => (
-        <div className="text-xs">
-          <p className="font-medium">{r.meeting.title}</p>
-          <p className="font-mono text-muted-foreground">/meet/{r.meeting.short_code}</p>
-        </div>
-      ),
-    },
-    {
-      key: "note",
-      header: "Note & Requested At",
-      render: (r) => (
-        <div className="max-w-xs text-xs">
-          <p className="truncate text-foreground">{r.request_note || "-"}</p>
-          <p className="text-muted-foreground">
-            {formatTenantDateTime(r.created_at, tz)}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (r) => <StatusBadge value={r.request_status} />,
-    },
-    {
-      key: "actions",
-      header: "Actions",
-      className: "text-right",
-      render: (r) => {
-        const meetingClosed =
-          Boolean(r.meeting.meeting_link_expired) ||
-          r.meeting.meeting_status === "ENDED" ||
-          r.meeting.meeting_status === "CANCELLED";
-
-        if (meetingClosed) {
-          return (
-            <span className="text-xs font-medium text-muted-foreground">
-              Session Closed
-            </span>
-          );
-        }
-
-        return (
-          <div className="flex justify-end gap-1.5">
-            {r.request_status !== "APPROVED" && (
-              <Button
-                type="button"
-                size="sm"
-                disabled={reviewRequestMutation.isPending}
-                onClick={() =>
-                  reviewRequestMutation.mutate({
-                    requestId: r.id,
-                    action: "APPROVE",
-                  })
-                }
-                className="bg-emerald-600 text-xs text-white hover:bg-emerald-700"
-              >
-                <Check className="h-3.5 w-3.5" /> Accept
-              </Button>
-            )}
-            {r.request_status !== "REJECTED" && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={reviewRequestMutation.isPending}
-                onClick={() =>
-                  reviewRequestMutation.mutate({
-                    requestId: r.id,
-                    action: "REJECT",
-                  })
-                }
-                className="border-rose-500/30 text-xs text-rose-600 hover:bg-rose-500/10"
-              >
-                <X className="h-3.5 w-3.5" /> Decline
-              </Button>
-            )}
-          </div>
-        );
-      },
-    },
-  ];
-
   return (
     <div className="space-y-4">
       <PageHeader
-        title="VisionLoop Video Meetings"
-        description="Create instant or scheduled video meetings with shareable short links, email verification, link expiration, and guest join approvals."
+        title="VisionLoop Meetings"
+        description="Create instant or scheduled live video meetings, share short links, and manage room access."
         actions={
-          canCreate ? (
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) => setActiveTab(v as "meetings" | "requests")}
-            >
-              <TabsList>
-                <TabsTrigger value="meetings">Meetings</TabsTrigger>
-                <TabsTrigger value="requests" className="gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5" />
-                  Join Requests
-                  {pendingReqCount > 0 && (
-                    <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
-                      {pendingReqCount}
-                    </Badge>
-                  )}
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          ) : undefined
+          <Link
+            href={`/${tenant}/${portalLower}/visionloop/history`}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition hover:bg-muted"
+          >
+            <History className="h-3.5 w-3.5 text-indigo-500" />
+            Meeting History
+          </Link>
         }
       />
 
-      {activeTab === "meetings" && (
-        <DataTable
-          columns={meetingColumns}
-          data={data?.data ?? []}
-          rowKey={(r) => r.id}
-          isLoading={isLoading}
-          search={search}
-          onSearchChange={(val) => {
-            setSearch(val);
-            setPage(1);
-          }}
-          searchPlaceholder="Search title or short code..."
-          actions={
-            canCreate ? (
-              <Button
-                type="button"
-                onClick={() => {
-                  setForm({
-                    batch_id: batchesRes?.data?.[0]?.id ?? "",
-                    title: "",
-                    description: "",
-                    scheduled_start: "",
-                    scheduled_end: "",
-                    expiry_preset: "never",
-                    custom_expiry: "",
-                    allow_parents: false,
-                  });
-                  setModalOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" /> Create Meeting
-              </Button>
-            ) : undefined
-          }
-          page={page}
-          limit={limit}
-          total={data?.meta?.total ?? 0}
-          totalPages={data?.meta?.totalPages ?? 1}
-          onPageChange={setPage}
-          onLimitChange={(n) => {
-            setLimit(n);
-            setPage(1);
-          }}
-        />
-      )}
-
-      {activeTab === "requests" && canCreate && (
-        <DataTable
-          columns={requestColumns}
-          data={joinReqRes?.data ?? []}
-          rowKey={(r) => r.id}
-          isLoading={reqLoading}
-          search={reqSearch}
-          onSearchChange={(val) => {
-            setReqSearch(val);
-            setReqPage(1);
-          }}
-          searchPlaceholder="Search guest name, email, or meeting..."
-          filters={
-            <AppSelect
-              value={reqStatusFilter}
-              onValueChange={(val) => {
-                setReqStatusFilter(val);
-                setReqPage(1);
+      <DataTable
+        columns={meetingColumns}
+        data={data?.data ?? []}
+        rowKey={(r) => r.id}
+        isLoading={isLoading}
+        search={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setPage(1);
+        }}
+        searchPlaceholder="Search title or short code..."
+        actions={
+          canCreate ? (
+            <Button
+              type="button"
+              onClick={() => {
+                setForm({
+                  batch_id: batchesRes?.data?.[0]?.id ?? "",
+                  title: "",
+                  description: "",
+                  scheduled_start: "",
+                  scheduled_end: "",
+                  expiry_preset: "never",
+                  custom_expiry: "",
+                  allow_parents: false,
+                });
+                setModalOpen(true);
               }}
-              options={[
-                { value: "", label: "All Request Statuses" },
-                { value: "PENDING", label: "Pending" },
-                { value: "APPROVED", label: "Approved" },
-                { value: "REJECTED", label: "Rejected" },
-              ]}
-              className="w-48"
-            />
-          }
-          page={reqPage}
-          limit={reqLimit}
-          total={joinReqRes?.meta?.total ?? 0}
-          totalPages={joinReqRes?.meta?.totalPages ?? 1}
-          onPageChange={setReqPage}
-          onLimitChange={(n) => {
-            setReqLimit(n);
-            setReqPage(1);
-          }}
-        />
-      )}
+            >
+              <Plus className="h-4 w-4" /> Create Meeting
+            </Button>
+          ) : undefined
+        }
+        page={page}
+        limit={limit}
+        total={data?.meta?.total ?? 0}
+        totalPages={data?.meta?.totalPages ?? 1}
+        onPageChange={setPage}
+        onLimitChange={(n) => {
+          setLimit(n);
+          setPage(1);
+        }}
+      />
+
+      {/* Per-Meeting Join Requests Modal */}
+      <FormModal
+        open={!!requestsTarget}
+        onClose={() => setRequestsTarget(null)}
+        mode="view"
+        title={`Join Requests: ${requestsTarget?.title ?? ""}`}
+        subtitle={
+          requestsTarget ? `Short link: /meet/${requestsTarget.short_code}` : undefined
+        }
+        hideFooter
+      >
+        {modalReqLoading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+          </div>
+        ) : (modalRequestsRes?.data ?? []).length === 0 ? (
+          <p className="py-6 text-center text-xs text-muted-foreground">
+            No join requests for this meeting yet.
+          </p>
+        ) : (
+          <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
+            {(modalRequestsRes?.data ?? []).map((reqItem) => {
+              const closed =
+                Boolean(reqItem.meeting.meeting_link_expired) ||
+                reqItem.meeting.meeting_status === "ENDED" ||
+                reqItem.meeting.meeting_status === "CANCELLED";
+              return (
+                <div
+                  key={reqItem.id}
+                  className="flex flex-col justify-between gap-2 rounded-xl border border-border bg-background p-3 text-xs sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-foreground">
+                        {reqItem.requester_name}
+                      </span>
+                      <StatusBadge value={reqItem.request_status} />
+                    </div>
+                    <p className="truncate text-muted-foreground">
+                      {reqItem.requester_email}
+                      {reqItem.requester_phone ? ` • ${reqItem.requester_phone}` : ""}
+                    </p>
+                    {reqItem.request_note && (
+                      <p className="italic text-muted-foreground">
+                        &ldquo;{reqItem.request_note}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                  {!closed && (
+                    <div className="flex shrink-0 gap-1.5">
+                      {reqItem.request_status !== "APPROVED" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={reviewRequestMutation.isPending}
+                          onClick={() =>
+                            reviewRequestMutation.mutate({
+                              requestId: reqItem.id,
+                              action: "APPROVE",
+                            })
+                          }
+                          className="h-7 bg-emerald-600 text-[11px] text-white hover:bg-emerald-700"
+                        >
+                          <Check className="h-3 w-3" /> Accept
+                        </Button>
+                      )}
+                      {reqItem.request_status !== "REJECTED" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={reviewRequestMutation.isPending}
+                          onClick={() =>
+                            reviewRequestMutation.mutate({
+                              requestId: reqItem.id,
+                              action: "REJECT",
+                            })
+                          }
+                          className="h-7 border-rose-500/30 text-[11px] text-rose-600 hover:bg-rose-500/10"
+                        >
+                          <X className="h-3 w-3" /> Decline
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </FormModal>
 
       {/* Create Meeting Modal */}
       <FormModal

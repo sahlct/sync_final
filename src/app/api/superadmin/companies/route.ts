@@ -178,7 +178,9 @@ export async function POST(req: Request) {
       });
 
       return tenant;
-    });
+    },
+    { maxWait: 10000, timeout: 30000 }
+    );
 
     return ok(created, "Company and company admin created successfully", undefined, 201);
   } catch (err) {

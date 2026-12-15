@@ -17,7 +17,6 @@ function buildIceServers() {
   }> = [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:stun2.l.google.com:19302" },
     { urls: "stun:stun.cloudflare.com:3478" },
   ];
 
@@ -130,6 +129,10 @@ async function authorizeSignalCaller(req: Request, meetingId: string, allowEnded
       meeting,
       displayName: ctx.user.full_name,
       roleLabel: ctx.activePortal === "ADMIN" ? "Admin" : ctx.activeRole.name,
+      userId: ctx.user.id,
+      email: ctx.user.email,
+      phone: ctx.user.phone ?? null,
+      participantType: "INTERNAL" as const,
     };
   }
 
@@ -161,6 +164,10 @@ async function authorizeSignalCaller(req: Request, meetingId: string, allowEnded
     meeting,
     displayName: recheck.displayName,
     roleLabel: recheck.roleLabel,
+    userId: recheck.userId,
+    email: recheck.email,
+    phone: recheck.phone,
+    participantType: recheck.participantType,
   };
 }
 
@@ -172,6 +179,8 @@ const signalBodySchema = z.object({
   videoOn: z.boolean().optional().default(true),
   screenOn: z.boolean().optional().default(false),
   chatMessage: z.string().max(1000).optional(),
+  afterMessageAt: z.string().optional(),
+  needIceServers: z.boolean().optional().default(true),
   outgoingSignals: z
     .array(
       z.object({
@@ -201,6 +210,8 @@ export async function POST(req: Request) {
       videoOn,
       screenOn,
       chatMessage,
+      afterMessageAt,
+      needIceServers,
       outgoingSignals,
       ackSignalIds,
     } = parsed.data;
@@ -208,50 +219,87 @@ export async function POST(req: Request) {
     const auth = await authorizeSignalCaller(req, meetingId, Boolean(leaving));
     if (!auth.ok) return auth.response;
 
+    const now = new Date();
+
     if (leaving) {
-      await prisma.visionLoopPeer.deleteMany({
-        where: { meeting_id: meetingId, peer_key: peerKey },
-      });
-      await prisma.visionLoopSignal.deleteMany({
-        where: {
-          meeting_id: meetingId,
-          OR: [{ from_peer: peerKey }, { to_peer: peerKey }],
-        },
-      });
+      await Promise.all([
+        prisma.visionLoopParticipantLog.updateMany({
+          where: { meeting_id: meetingId, peer_key: peerKey },
+          data: { left_at: now, last_active_at: now },
+        }),
+        prisma.visionLoopPeer.deleteMany({
+          where: { meeting_id: meetingId, peer_key: peerKey },
+        }),
+        prisma.visionLoopSignal.deleteMany({
+          where: {
+            meeting_id: meetingId,
+            OR: [{ from_peer: peerKey }, { to_peer: peerKey }],
+          },
+        }),
+      ]);
       return ok({ left: true });
     }
 
-    const now = new Date();
-    const activeCutoff = new Date(now.getTime() - 16_000);
-    const stalePeerCutoff = new Date(now.getTime() - 25_000);
+    const activeCutoff = new Date(now.getTime() - 18_000);
+    const stalePeerCutoff = new Date(now.getTime() - 30_000);
     const staleSignalCutoff = new Date(now.getTime() - 120_000);
 
-    await prisma.visionLoopPeer.upsert({
-      where: {
-        meeting_id_peer_key: {
+    await Promise.all([
+      prisma.visionLoopPeer.upsert({
+        where: {
+          meeting_id_peer_key: {
+            meeting_id: meetingId,
+            peer_key: peerKey,
+          },
+        },
+        update: {
+          display_name: auth.displayName,
+          role_label: auth.roleLabel,
+          audio_on: audioOn,
+          video_on: videoOn,
+          screen_on: screenOn,
+          last_seen_at: now,
+        },
+        create: {
           meeting_id: meetingId,
           peer_key: peerKey,
+          display_name: auth.displayName,
+          role_label: auth.roleLabel,
+          audio_on: audioOn,
+          video_on: videoOn,
+          screen_on: screenOn,
+          last_seen_at: now,
         },
-      },
-      update: {
-        display_name: auth.displayName,
-        role_label: auth.roleLabel,
-        audio_on: audioOn,
-        video_on: videoOn,
-        screen_on: screenOn,
-        last_seen_at: now,
-      },
-      create: {
-        meeting_id: meetingId,
-        peer_key: peerKey,
-        display_name: auth.displayName,
-        role_label: auth.roleLabel,
-        audio_on: audioOn,
-        video_on: videoOn,
-        screen_on: screenOn,
-        last_seen_at: now,
-      },
-    });
+      }),
+      prisma.visionLoopParticipantLog.upsert({
+        where: { peer_key: peerKey },
+        update: {
+          last_active_at: now,
+          left_at: null,
+          display_name: auth.displayName,
+          role_label: auth.roleLabel,
+        },
+        create: {
+          meeting_id: meetingId,
+          tenant_id: auth.meeting.tenant_id,
+          peer_key: peerKey,
+          user_id: auth.userId,
+          email: auth.email,
+          phone: auth.phone,
+          display_name: auth.displayName,
+          role_label: auth.roleLabel,
+          participant_type: auth.participantType,
+          joined_at: now,
+          last_active_at: now,
+        },
+      }),
+      !auth.meeting.actual_started_at
+        ? prisma.visionLoopMeeting.update({
+            where: { id: meetingId },
+            data: { actual_started_at: now },
+          })
+        : Promise.resolve(null),
+    ]);
 
     if (chatMessage && chatMessage.trim()) {
       await prisma.visionLoopMessage.create({
@@ -302,6 +350,9 @@ export async function POST(req: Request) {
       }),
     ]);
 
+    const afterDate = afterMessageAt ? new Date(afterMessageAt) : null;
+    const useDeltaMessages = Boolean(afterDate && !Number.isNaN(afterDate.getTime()));
+
     const [peers, signals, messages] = await Promise.all([
       prisma.visionLoopPeer.findMany({
         where: {
@@ -317,7 +368,6 @@ export async function POST(req: Request) {
           audio_on: true,
           video_on: true,
           screen_on: true,
-          last_seen_at: true,
         },
       }),
       prisma.visionLoopSignal.findMany({
@@ -334,7 +384,10 @@ export async function POST(req: Request) {
         },
       }),
       prisma.visionLoopMessage.findMany({
-        where: { meeting_id: meetingId },
+        where: {
+          meeting_id: meetingId,
+          ...(useDeltaMessages ? { created_at: { gt: afterDate! } } : {}),
+        },
         orderBy: { created_at: "asc" },
         take: 100,
         select: {
@@ -352,7 +405,8 @@ export async function POST(req: Request) {
       peers,
       signals,
       messages,
-      iceServers: buildIceServers(),
+      messagesMode: useDeltaMessages ? "delta" : "full",
+      ...(needIceServers ? { iceServers: buildIceServers() } : {}),
     });
   } catch {
     return fail("Signaling exchange error", 500);
@@ -370,7 +424,12 @@ export async function DELETE(req: Request) {
     const auth = await authorizeSignalCaller(req, meetingId, true);
     if (!auth.ok) return auth.response;
 
+    const now = new Date();
     await Promise.all([
+      prisma.visionLoopParticipantLog.updateMany({
+        where: { meeting_id: meetingId, peer_key: peerKey },
+        data: { left_at: now, last_active_at: now },
+      }),
       prisma.visionLoopPeer.deleteMany({
         where: { meeting_id: meetingId, peer_key: peerKey },
       }),

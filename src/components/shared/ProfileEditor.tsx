@@ -10,6 +10,7 @@ import { ImageUploadField } from "@/components/ui/ImageUploadField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LocationSelector } from "@/components/ui/LocationSelector";
 
 interface ProfilePayload {
   id: string;
@@ -147,31 +148,17 @@ function ProfileFormInner({ initial }: { initial: ProfilePayload }) {
             onChange={(e) => setAddress(e.target.value)}
           />
         </div>
-        <div className="space-y-1.5">
-          <Label>City</Label>
-          <Input
-            type="text"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label>State / Country</Label>
-          <div className="grid grid-cols-2 gap-2">
-            <Input
-              type="text"
-              placeholder="State"
-              value={stateVal}
-              onChange={(e) => setStateVal(e.target.value)}
-            />
-            <Input
-              type="text"
-              placeholder="Country"
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-            />
-          </div>
-        </div>
+        <LocationSelector
+          className="sm:col-span-2"
+          country={country}
+          state={stateVal}
+          city={city}
+          onChange={(loc) => {
+            setCountry(loc.country);
+            setStateVal(loc.state);
+            setCity(loc.city);
+          }}
+        />
       </div>
 
       <div className="border-t border-border pt-5">

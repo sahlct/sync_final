@@ -171,6 +171,15 @@ export async function PATCH(
       }
     }
 
+    const now = new Date();
+    const shouldSetStart =
+      d.meeting_status === "LIVE" && !existing.actual_started_at;
+    const shouldSetEnd =
+      (d.meeting_status === "ENDED" ||
+        d.meeting_status === "CANCELLED" ||
+        d.is_link_expired === true) &&
+      !existing.actual_ended_at;
+
     const updated = await prisma.visionLoopMeeting.update({
       where: { id },
       data: {
@@ -198,6 +207,8 @@ export async function PATCH(
           ? { allow_parents: d.allow_parents }
           : {}),
         ...(d.meeting_status ? { meeting_status: d.meeting_status } : {}),
+        ...(shouldSetStart ? { actual_started_at: now } : {}),
+        ...(shouldSetEnd ? { actual_ended_at: now } : {}),
         updated_by: ctx.user.id,
       },
     });
@@ -223,8 +234,17 @@ export async function DELETE(
     });
     if (!existing) return fail("Meeting not found", 404);
 
-    await prisma.visionLoopMeeting.delete({ where: { id } });
-    return ok({ id }, "Meeting deleted");
+    await prisma.$transaction(async (tx) => {
+      await Promise.all([
+        tx.visionLoopSignal.deleteMany({ where: { meeting_id: id } }),
+        tx.visionLoopPeer.deleteMany({ where: { meeting_id: id } }),
+        tx.visionLoopMessage.deleteMany({ where: { meeting_id: id } }),
+        tx.visionLoopParticipantLog.deleteMany({ where: { meeting_id: id } }),
+        tx.visionLoopJoinRequest.deleteMany({ where: { meeting_id: id } }),
+      ]);
+      await tx.visionLoopMeeting.delete({ where: { id } });
+    });
+    return ok({ id }, "Meeting and all related session data deleted");
   } catch (err) {
     return handleApiError(err);
   }

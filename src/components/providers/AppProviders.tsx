@@ -101,6 +101,7 @@ export interface AuthSessionState {
     logo: string | null;
     timezone: string;
     currency: string;
+    country?: string | null;
   } | null;
   activePortal: PortalType;
   activeRole: {

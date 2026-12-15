@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit, Eye, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { Edit, Eye, MapPin, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -13,6 +13,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
 import { ImageUploadField } from "@/components/ui/ImageUploadField";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -20,10 +21,39 @@ import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/timezone";
+import {
+  DAYS_OF_WEEK,
+  GATEWAY_META,
+  WEEKS_OF_MONTH,
+  computeMinutesBetween,
+  deriveAgeFormState,
+  getCountryPaymentProfile,
+  normalizeCountryPaymentConfig,
+  type AgeGroupType,
+  type GatewayKey,
+  type NormalizedPaymentGatewaysPayload,
+  type PaymentMethodKey,
+} from "@/lib/batch-helpers";
+
+function sanitizeAgeValue(raw: string, fallback: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits === "") return "";
+  const num = Number(digits);
+  if (!Number.isFinite(num) || num > 100) return fallback;
+  return String(num);
+}
+
+function blockInvalidAgeKeys(e: React.KeyboardEvent<HTMLInputElement>) {
+  if (["-", "+", ".", "e", "E"].includes(e.key)) {
+    e.preventDefault();
+  }
+}
 
 interface PatternTimeRow {
   pattern: string;
-  day: string;
+  day?: string;
+  week?: string;
+  date?: string;
   start_time: string;
   end_time: string;
   duration: number;
@@ -37,6 +67,9 @@ interface BatchRecord {
   batch_type: "GROUP" | "SINGLE";
   skill_level: string | null;
   age_group: string | null;
+  age_group_type?: string | null;
+  age_start?: number | null;
+  age_end?: number | null;
   visibility: "PUBLIC" | "PRIVATE";
   strength: number;
   description: string | null;
@@ -70,14 +103,39 @@ interface BatchRecord {
   } | null;
   allowed_payment_methods: string[];
   payment_gateways: {
+    method_gateways?: Partial<Record<Exclude<PaymentMethodKey, "cash">, GatewayKey>>;
     concerto_vegaah?: { enabled?: boolean; label?: string };
     stripeconnect?: { enabled?: boolean; label?: string };
     zumrails?: { enabled?: boolean; label?: string };
   } | null;
   status: number;
   course: { id: string; course_name: string; category: string };
-  venue: { id: string; venue_name: string; venue_type: string } | null;
-  batch_coaches: Array<{ coach_id: string; coach: { id: string; coach_name: string } }>;
+  venue: {
+    id: string;
+    venue_name: string;
+    venue_type: string;
+    image?: string | null;
+    city?: string | null;
+  } | null;
+  batch_venues?: Array<{
+    venue_id: string;
+    venue: {
+      id: string;
+      venue_name: string;
+      venue_type: string;
+      image?: string | null;
+      city?: string | null;
+    };
+  }>;
+  batch_coaches: Array<{
+    coach_id: string;
+    coach: {
+      id: string;
+      coach_name: string;
+      email?: string | null;
+      coach_photo?: string | null;
+    };
+  }>;
   _count: { enrollments: number; class_schedules: number };
 }
 
@@ -92,10 +150,11 @@ const DEFAULT_FEE_PLANS = {
   subscription: { enabled: false, price: 0, interval: "MONTHLY" },
 };
 
-const DEFAULT_GATEWAYS = {
-  concerto_vegaah: { enabled: false, label: "Concerto Vegaah (UPI)" },
-  stripeconnect: { enabled: true, label: "Stripe Connect (Global Card)" },
-  zumrails: { enabled: false, label: "ZumRails (Canada EmailMoney)" },
+const DEFAULT_GATEWAYS: NormalizedPaymentGatewaysPayload = {
+  method_gateways: {},
+  concerto_vegaah: { enabled: false, label: "Concerto Vegaah" },
+  stripeconnect: { enabled: false, label: "Stripe Connect" },
+  zumrails: { enabled: false, label: "ZumRails" },
 };
 
 const EMPTY_BATCH = {
@@ -103,7 +162,10 @@ const EMPTY_BATCH = {
   course_id: "",
   batch_type: "GROUP" as "GROUP" | "SINGLE",
   skill_level: "BEGINNER",
-  age_group: "All Ages",
+  age_group_type: "RANGE" as AgeGroupType,
+  single_age: "10",
+  age_start: "5",
+  age_end: "18",
   visibility: "PUBLIC" as "PUBLIC" | "PRIVATE",
   strength: 15,
   description: "",
@@ -114,11 +176,20 @@ const EMPTY_BATCH = {
   duration: 60,
   class_pattern: ["weekly"] as string[],
   pattern_times: [
-    { pattern: "weekly", day: "Monday", start_time: "07:00", end_time: "08:00", duration: 60 },
+    {
+      pattern: "weekly",
+      day: "Monday",
+      week: "1",
+      date: "",
+      start_time: "07:00",
+      end_time: "08:00",
+      duration: 60,
+    },
   ] as PatternTimeRow[],
   auto_generate_schedules: true,
   coach_ids: [] as string[],
   venue_id: "",
+  venue_ids: [] as string[],
   overall_price: "0",
   offer_price: "",
   fee_plans: DEFAULT_FEE_PLANS,
@@ -133,6 +204,8 @@ export default function BatchesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const currency = session?.tenant?.currency ?? "USD";
+  const tenantCountry = session?.tenant?.country ?? null;
+  const paymentProfile = getCountryPaymentProfile(tenantCountry, currency);
 
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
@@ -179,17 +252,29 @@ export default function BatchesPage() {
   const { data: coachesRes } = useQuery({
     queryKey: ["admin", tenant, "coaches-opt"],
     queryFn: () =>
-      apiRequest<Array<{ id: string; coach_name: string }>>(
-        `/api/tenant/${tenant}/admin/coaches?limit=100`
-      ),
+      apiRequest<
+        Array<{
+          id: string;
+          coach_name: string;
+          email: string;
+          coach_photo: string | null;
+        }>
+      >(`/api/tenant/${tenant}/admin/coaches?limit=100`),
   });
 
   const { data: venuesRes } = useQuery({
     queryKey: ["admin", tenant, "venues-opt"],
     queryFn: () =>
-      apiRequest<Array<{ id: string; venue_name: string; venue_type: string }>>(
-        `/api/tenant/${tenant}/admin/venues?limit=100`
-      ),
+      apiRequest<
+        Array<{
+          id: string;
+          venue_name: string;
+          venue_type: string;
+          image: string | null;
+          city: string | null;
+          capacity: number | null;
+        }>
+      >(`/api/tenant/${tenant}/admin/venues?limit=100`),
   });
 
   const { data: studentsRes } = useQuery({
@@ -216,8 +301,35 @@ export default function BatchesPage() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (
+        form.age_group_type === "RANGE" &&
+        Number(form.age_end || 0) < Number(form.age_start || 0)
+      ) {
+        throw new Error("Ending age must be greater than or equal to Starting age");
+      }
+
+      const normalizedSlots = form.pattern_times.map((pt) => ({
+        ...pt,
+        day: pt.pattern === "daily" ? "" : pt.day ?? "",
+        duration: computeMinutesBetween(pt.start_time, pt.end_time),
+      }));
+      const derivedPatterns = Array.from(
+        new Set(normalizedSlots.map((pt) => pt.pattern).filter(Boolean))
+      );
+      const normalizedPayment = normalizeCountryPaymentConfig(
+        tenantCountry,
+        currency,
+        form.allowed_payment_methods,
+        form.payment_gateways
+      );
       const payload = {
         ...form,
+        venue_id: form.venue_ids[0] ?? "",
+        venue_ids: form.venue_ids,
+        class_pattern: derivedPatterns,
+        pattern_times: normalizedSlots,
+        allowed_payment_methods: normalizedPayment.allowed_payment_methods,
+        payment_gateways: normalizedPayment.payment_gateways,
         strength: form.batch_type === "SINGLE" ? 1 : Number(form.strength),
         overall_price: Number(form.overall_price || 0),
         offer_price: form.offer_price ? Number(form.offer_price) : null,
@@ -300,10 +412,20 @@ export default function BatchesPage() {
     setEditingId(null);
     setActiveSection(1);
     setImageFile(null);
+    const firstVenueId = venuesRes?.data?.[0]?.id;
+    const initialPayment = normalizeCountryPaymentConfig(
+      tenantCountry,
+      currency,
+      ["cash"],
+      {}
+    );
     setForm({
       ...EMPTY_BATCH,
       course_id: coursesRes?.data?.[0]?.id ?? "",
-      venue_id: venuesRes?.data?.[0]?.id ?? "",
+      venue_id: firstVenueId ?? "",
+      venue_ids: firstVenueId ? [firstVenueId] : [],
+      allowed_payment_methods: initialPayment.allowed_payment_methods,
+      payment_gateways: initialPayment.payment_gateways,
     });
     setModalOpen(true);
   }
@@ -313,12 +435,39 @@ export default function BatchesPage() {
     setEditingId(b.id);
     setActiveSection(1);
     setImageFile(null);
+    const derivedAge = deriveAgeFormState(b);
+    const normalizedTimes: PatternTimeRow[] = Array.isArray(b.pattern_times)
+      ? b.pattern_times.map((pt) => ({
+          pattern: (pt.pattern || "weekly").toLowerCase(),
+          day: pt.day ?? (pt.pattern === "weekly" || pt.pattern === "monthly" ? "Monday" : ""),
+          week: pt.week ?? "1",
+          date: pt.date ?? "",
+          start_time: pt.start_time || "07:00",
+          end_time: pt.end_time || "08:00",
+          duration: computeMinutesBetween(pt.start_time || "07:00", pt.end_time || "08:00"),
+        }))
+      : [];
+    const existingVenueIds = b.batch_venues?.length
+      ? b.batch_venues.map((bv) => bv.venue_id)
+      : b.venue_id
+        ? [b.venue_id]
+        : [];
+    const normalizedPay = normalizeCountryPaymentConfig(
+      tenantCountry,
+      currency,
+      b.allowed_payment_methods,
+      b.payment_gateways
+    );
+
     setForm({
       batch_name: b.batch_name,
       course_id: b.course_id,
       batch_type: b.batch_type,
       skill_level: b.skill_level ?? "BEGINNER",
-      age_group: b.age_group ?? "",
+      age_group_type: derivedAge.age_group_type,
+      single_age: derivedAge.single_age,
+      age_start: derivedAge.age_start,
+      age_end: derivedAge.age_end,
       visibility: b.visibility,
       strength: b.strength,
       description: b.description ?? "",
@@ -328,10 +477,11 @@ export default function BatchesPage() {
       class_count: b.class_count,
       duration: b.duration,
       class_pattern: b.class_pattern?.length ? b.class_pattern : ["weekly"],
-      pattern_times: Array.isArray(b.pattern_times) ? b.pattern_times : [],
+      pattern_times: normalizedTimes,
       auto_generate_schedules: false,
       coach_ids: b.batch_coaches.map((bc) => bc.coach_id),
-      venue_id: b.venue_id ?? "",
+      venue_id: existingVenueIds[0] ?? "",
+      venue_ids: existingVenueIds,
       overall_price: String(b.overall_price ?? 0),
       offer_price: b.offer_price ? String(b.offer_price) : "",
       fee_plans: {
@@ -339,20 +489,8 @@ export default function BatchesPage() {
         installment: { ...DEFAULT_FEE_PLANS.installment, ...b.fee_plans?.installment },
         subscription: { ...DEFAULT_FEE_PLANS.subscription, ...b.fee_plans?.subscription },
       },
-      allowed_payment_methods: b.allowed_payment_methods?.length
-        ? b.allowed_payment_methods
-        : ["cash"],
-      payment_gateways: {
-        concerto_vegaah: {
-          ...DEFAULT_GATEWAYS.concerto_vegaah,
-          ...b.payment_gateways?.concerto_vegaah,
-        },
-        stripeconnect: {
-          ...DEFAULT_GATEWAYS.stripeconnect,
-          ...b.payment_gateways?.stripeconnect,
-        },
-        zumrails: { ...DEFAULT_GATEWAYS.zumrails, ...b.payment_gateways?.zumrails },
-      },
+      allowed_payment_methods: normalizedPay.allowed_payment_methods,
+      payment_gateways: normalizedPay.payment_gateways,
       status: b.status,
     });
     setModalOpen(true);
@@ -360,6 +498,43 @@ export default function BatchesPage() {
 
   function toggleArrayVal(list: string[], val: string): string[] {
     return list.includes(val) ? list.filter((i) => i !== val) : [...list, val];
+  }
+
+  function updatePatternSlot(idx: number, patch: Partial<PatternTimeRow>) {
+    setForm((f) => {
+      const next = [...f.pattern_times];
+      const current = next[idx];
+      if (!current) return f;
+
+      const updated: PatternTimeRow = { ...current, ...patch };
+
+      if (patch.pattern && patch.pattern !== current.pattern) {
+        if (patch.pattern === "daily") {
+          updated.day = "";
+          updated.week = "";
+          updated.date = "";
+        } else if (patch.pattern === "weekly") {
+          updated.day = current.day || "Monday";
+          updated.week = "";
+          updated.date = "";
+        } else if (patch.pattern === "monthly") {
+          updated.week = current.week || "1";
+          updated.day = current.day || "Monday";
+          updated.date = "";
+        } else if (patch.pattern === "custom") {
+          updated.date = current.date || f.start_date || "";
+          updated.day = "";
+          updated.week = "";
+        }
+      }
+
+      updated.duration = computeMinutesBetween(
+        updated.start_time,
+        updated.end_time
+      );
+      next[idx] = updated;
+      return { ...f, pattern_times: next };
+    });
   }
 
   const columns: DataTableColumn<BatchRecord>[] = [
@@ -391,11 +566,39 @@ export default function BatchesPage() {
       key: "coaches_venue",
       header: "Coaches & Venue",
       render: (r) => (
-        <div className="text-xs">
-          <p className="font-medium">
-            {r.batch_coaches.map((c) => c.coach.coach_name).join(", ") || "Unassigned"}
+        <div className="space-y-1 text-xs">
+          {r.batch_coaches.length > 0 ? (
+            <div className="space-y-1">
+              {r.batch_coaches.map((c) => (
+                <div key={c.coach_id} className="flex items-center gap-2">
+                  {c.coach.coach_photo ? (
+                    <CloudImage
+                      src={c.coach.coach_photo}
+                      alt={c.coach.coach_name}
+                      width={48}
+                      height={48}
+                      className="h-5 w-5 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/15 text-[9px] font-bold text-indigo-600">
+                      {c.coach.coach_name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="truncate font-medium">
+                    {c.coach.coach_name}
+                    {c.coach.email ? ` (${c.coach.email})` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="font-medium">Unassigned</p>
+          )}
+          <p className="text-muted-foreground">
+            {r.batch_venues?.length
+              ? r.batch_venues.map((bv) => bv.venue.venue_name).join(", ")
+              : r.venue?.venue_name ?? "No venue"}
           </p>
-          <p className="text-muted-foreground">{r.venue?.venue_name ?? "No venue"}</p>
         </div>
       ),
     },
@@ -668,15 +871,111 @@ export default function BatchesPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Age Group</Label>
-                  <Input
-                    value={form.age_group}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, age_group: e.target.value }))
-                    }
-                    placeholder="e.g. U-14, Adults"
+                  <Label>Age Group Type *</Label>
+                  <AppSelect
+                    value={form.age_group_type}
+                    onValueChange={(val) => {
+                      const nextType = val as AgeGroupType;
+                      setForm((f) => ({
+                        ...f,
+                        age_group_type: nextType,
+                        ...(nextType === "SINGLE"
+                          ? { single_age: f.single_age || "10" }
+                          : nextType === "BELOW"
+                            ? { single_age: f.single_age || "18" }
+                            : nextType === "ABOVE"
+                              ? { single_age: f.single_age || "18" }
+                              : {
+                                  age_start: f.age_start || "5",
+                                  age_end: f.age_end || "18",
+                                }),
+                      }));
+                    }}
+                    options={[
+                      { value: "SINGLE", label: "Single" },
+                      { value: "RANGE", label: "Range" },
+                      { value: "BELOW", label: "Below" },
+                      { value: "ABOVE", label: "Above" },
+                    ]}
                   />
                 </div>
+                {form.age_group_type === "RANGE" ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label>Starting Age (0 - 100) *</Label>
+                      <Input
+                        type="number"
+                        required
+                        min={0}
+                        max={100}
+                        step={1}
+                        inputMode="numeric"
+                        value={form.age_start}
+                        onKeyDown={blockInvalidAgeKeys}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            age_start: sanitizeAgeValue(
+                              e.target.value,
+                              f.age_start
+                            ),
+                          }))
+                        }
+                        placeholder="0 - 100"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Ending Age (0 - 100) *</Label>
+                      <Input
+                        type="number"
+                        required
+                        min={0}
+                        max={100}
+                        step={1}
+                        inputMode="numeric"
+                        value={form.age_end}
+                        onKeyDown={blockInvalidAgeKeys}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            age_end: sanitizeAgeValue(e.target.value, f.age_end),
+                          }))
+                        }
+                        placeholder="0 - 100"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label>
+                      {form.age_group_type === "SINGLE"
+                        ? "Age (0 - 100) *"
+                        : form.age_group_type === "BELOW"
+                          ? "Below Age (0 - 100) *"
+                          : "Above Age (0 - 100) *"}
+                    </Label>
+                    <Input
+                      type="number"
+                      required
+                      min={0}
+                      max={100}
+                      step={1}
+                      inputMode="numeric"
+                      value={form.single_age}
+                      onKeyDown={blockInvalidAgeKeys}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          single_age: sanitizeAgeValue(
+                            e.target.value,
+                            f.single_age
+                          ),
+                        }))
+                      }
+                      placeholder="0 - 100"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label>Visibility</Label>
                   <AppSelect
@@ -783,34 +1082,6 @@ export default function BatchesPage() {
               </div>
 
               <div className="space-y-2">
-                <Label className="block">
-                  Class Patterns (Multiple selectable)
-                </Label>
-                <div className="flex flex-wrap gap-2">
-                  {["daily", "weekly", "monthly", "custom"].map((pat) => {
-                    const active = form.class_pattern.includes(pat);
-                    return (
-                      <Button
-                        key={pat}
-                        type="button"
-                        size="sm"
-                        variant={active ? "default" : "outline"}
-                        onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            class_pattern: toggleArrayVal(f.class_pattern, pat),
-                          }))
-                        }
-                        className="capitalize"
-                      >
-                        {pat}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label>Pattern Times</Label>
                   <Button
@@ -823,11 +1094,13 @@ export default function BatchesPage() {
                         pattern_times: [
                           ...f.pattern_times,
                           {
-                            pattern: f.class_pattern[0] ?? "weekly",
-                            day: "Wednesday",
+                            pattern: "weekly",
+                            day: "Monday",
+                            week: "1",
+                            date: "",
                             start_time: "07:00",
                             end_time: "08:00",
-                            duration: f.duration || 60,
+                            duration: 60,
                           },
                         ],
                       }))
@@ -838,65 +1111,143 @@ export default function BatchesPage() {
                   </Button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {form.pattern_times.map((pt, idx) => (
                     <div
                       key={idx}
-                      className="grid items-center gap-2 rounded-xl border border-border bg-background p-2.5 sm:grid-cols-6"
+                      className="flex flex-wrap items-end gap-2 rounded-xl border border-border bg-background p-3"
                     >
-                      <AppSelect
-                        value={pt.pattern}
-                        onValueChange={(val) => {
-                          const next = [...form.pattern_times];
-                          next[idx] = { ...pt, pattern: val };
-                          setForm((f) => ({ ...f, pattern_times: next }));
-                        }}
-                        options={["daily", "weekly", "monthly", "custom"].map((p) => ({
-                          value: p,
-                          label: p,
-                        }))}
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        value={pt.day}
-                        placeholder="Day (e.g. Monday or 15)"
-                        onChange={(e) => {
-                          const next = [...form.pattern_times];
-                          next[idx] = { ...pt, day: e.target.value };
-                          setForm((f) => ({ ...f, pattern_times: next }));
-                        }}
-                        className="h-8 rounded-lg bg-card px-2 text-xs"
-                      />
-                      <Input
-                        type="time"
-                        value={pt.start_time}
-                        onChange={(e) => {
-                          const next = [...form.pattern_times];
-                          next[idx] = { ...pt, start_time: e.target.value };
-                          setForm((f) => ({ ...f, pattern_times: next }));
-                        }}
-                        className="h-8 rounded-lg bg-card px-2 text-xs"
-                      />
-                      <Input
-                        type="time"
-                        value={pt.end_time}
-                        onChange={(e) => {
-                          const next = [...form.pattern_times];
-                          next[idx] = { ...pt, end_time: e.target.value };
-                          setForm((f) => ({ ...f, pattern_times: next }));
-                        }}
-                        className="h-8 rounded-lg bg-card px-2 text-xs"
-                      />
-                      <Input
-                        type="number"
-                        value={pt.duration}
-                        onChange={(e) => {
-                          const next = [...form.pattern_times];
-                          next[idx] = { ...pt, duration: Number(e.target.value) };
-                          setForm((f) => ({ ...f, pattern_times: next }));
-                        }}
-                        className="h-8 rounded-lg bg-card px-2 text-xs"
-                      />
+                      <div className="min-w-[115px] flex-1 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Pattern
+                        </Label>
+                        <AppSelect
+                          value={pt.pattern}
+                          onValueChange={(val) =>
+                            updatePatternSlot(idx, { pattern: val })
+                          }
+                          options={[
+                            { value: "daily", label: "Daily" },
+                            { value: "weekly", label: "Weekly" },
+                            { value: "monthly", label: "Monthly" },
+                            { value: "custom", label: "Custom" },
+                          ]}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+
+                      {pt.pattern === "weekly" && (
+                        <div className="min-w-[130px] flex-1 space-y-1">
+                          <Label className="text-[11px] text-muted-foreground">
+                            Day
+                          </Label>
+                          <AppSelect
+                            value={pt.day || "Monday"}
+                            onValueChange={(val) =>
+                              updatePatternSlot(idx, { day: val })
+                            }
+                            options={DAYS_OF_WEEK.map((d) => ({
+                              value: d,
+                              label: d,
+                            }))}
+                            className="h-8 text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {pt.pattern === "monthly" && (
+                        <>
+                          <div className="min-w-[110px] flex-1 space-y-1">
+                            <Label className="text-[11px] text-muted-foreground">
+                              Week
+                            </Label>
+                            <AppSelect
+                              value={pt.week || "1"}
+                              onValueChange={(val) =>
+                                updatePatternSlot(idx, { week: val })
+                              }
+                              options={WEEKS_OF_MONTH.map((w) => ({
+                                value: w.value,
+                                label: w.label,
+                              }))}
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                          <div className="min-w-[130px] flex-1 space-y-1">
+                            <Label className="text-[11px] text-muted-foreground">
+                              Day
+                            </Label>
+                            <AppSelect
+                              value={pt.day || "Monday"}
+                              onValueChange={(val) =>
+                                updatePatternSlot(idx, { day: val })
+                              }
+                              options={DAYS_OF_WEEK.map((d) => ({
+                                value: d,
+                                label: d,
+                              }))}
+                              className="h-8 text-xs"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {pt.pattern === "custom" && (
+                        <div className="min-w-[140px] flex-1 space-y-1">
+                          <Label className="text-[11px] text-muted-foreground">
+                            Date
+                          </Label>
+                          <Input
+                            type="date"
+                            value={pt.date ?? ""}
+                            onChange={(e) =>
+                              updatePatternSlot(idx, { date: e.target.value })
+                            }
+                            className="h-8 rounded-lg bg-card px-2 text-xs"
+                          />
+                        </div>
+                      )}
+
+                      <div className="min-w-[115px] flex-1 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Start Time
+                        </Label>
+                        <Input
+                          type="time"
+                          value={pt.start_time}
+                          onChange={(e) =>
+                            updatePatternSlot(idx, { start_time: e.target.value })
+                          }
+                          className="h-8 rounded-lg bg-card px-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="min-w-[115px] flex-1 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          End Time
+                        </Label>
+                        <Input
+                          type="time"
+                          value={pt.end_time}
+                          onChange={(e) =>
+                            updatePatternSlot(idx, { end_time: e.target.value })
+                          }
+                          className="h-8 rounded-lg bg-card px-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="w-24 space-y-1">
+                        <Label className="text-[11px] text-muted-foreground">
+                          Duration (mins)
+                        </Label>
+                        <Input
+                          type="number"
+                          readOnly
+                          value={pt.duration}
+                          className="h-8 rounded-lg bg-muted px-2 text-xs text-muted-foreground"
+                        />
+                      </div>
+
                       <Button
                         type="button"
                         variant="ghost"
@@ -907,7 +1258,7 @@ export default function BatchesPage() {
                             pattern_times: f.pattern_times.filter((_, i) => i !== idx),
                           }))
                         }
-                        className="h-8 w-8 text-rose-600 hover:bg-rose-500/10"
+                        className="h-8 w-8 shrink-0 text-rose-600 hover:bg-rose-500/10"
                       >
                         <X className="h-4 w-4" />
                       </Button>
@@ -960,7 +1311,27 @@ export default function BatchesPage() {
                           }))
                         }
                       />
-                      <span className="font-medium">{coach.coach_name}</span>
+                      {coach.coach_photo ? (
+                        <CloudImage
+                          src={coach.coach_photo}
+                          alt={coach.coach_name}
+                          width={80}
+                          height={80}
+                          className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-xs font-bold text-emerald-600">
+                          {coach.coach_name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-foreground">
+                          {coach.coach_name}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {coach.email}
+                        </p>
+                      </div>
                     </label>
                   );
                 })}
@@ -971,20 +1342,67 @@ export default function BatchesPage() {
           {/* Section 4: Facility / Venue */}
           {activeSection === 4 && (
             <div className="space-y-3">
-              <Label className="block">
-                Select Training Facility / Venue
-              </Label>
-              <AppSelect
-                value={form.venue_id}
-                onValueChange={(val) => setForm((f) => ({ ...f, venue_id: val }))}
-                options={[
-                  { value: "", label: "No specific venue (Online / TBD)" },
-                  ...(venuesRes?.data ?? []).map((v) => ({
-                    value: v.id,
-                    label: `${v.venue_name} (${v.venue_type})`,
-                  })),
-                ]}
-              />
+              <p className="text-xs text-muted-foreground">
+                Select one or more training venues / facilities for this batch:
+              </p>
+              {(venuesRes?.data ?? []).length === 0 ? (
+                <p className="rounded-xl border border-border bg-background p-4 text-xs text-muted-foreground">
+                  No active venues configured yet. You can add venues under Venues management.
+                </p>
+              ) : (
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {(venuesRes?.data ?? []).map((venue) => {
+                    const checked = form.venue_ids.includes(venue.id);
+                    return (
+                      <label
+                        key={venue.id}
+                        className={`flex cursor-pointer items-center gap-3 rounded-xl border p-3 text-sm transition ${
+                          checked
+                            ? "border-indigo-600 bg-indigo-500/10"
+                            : "border-border bg-background"
+                        }`}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={() =>
+                            setForm((f) => {
+                              const nextIds = toggleArrayVal(f.venue_ids, venue.id);
+                              return {
+                                ...f,
+                                venue_ids: nextIds,
+                                venue_id: nextIds[0] ?? "",
+                              };
+                            })
+                          }
+                        />
+                        {venue.image ? (
+                          <CloudImage
+                            src={venue.image}
+                            alt={venue.venue_name}
+                            width={80}
+                            height={80}
+                            className="h-9 w-9 shrink-0 rounded-xl object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-600">
+                            <MapPin className="h-4 w-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-foreground">
+                            {venue.venue_name}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {venue.venue_type}
+                            {venue.city ? ` • ${venue.city}` : ""}
+                            {venue.capacity ? ` • Cap ${venue.capacity}` : ""}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -1223,19 +1641,19 @@ export default function BatchesPage() {
                 </div>
               </div>
 
-              {/* Allowed Payment Methods & Gateways */}
+              {/* Allowed Payment Methods & Gateways (Country-Aware, 1 Gateway per Method) */}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl border border-border bg-background p-4">
-                  <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">
-                    Allowed Payment Methods
-                  </p>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase text-muted-foreground">
+                      Allowed Payment Methods
+                    </p>
+                    <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                      {paymentProfile.regionLabel}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-2">
-                    {[
-                      { id: "cash", label: "Cash (Default)" },
-                      { id: "upi", label: "UPI" },
-                      { id: "card", label: "Card" },
-                      { id: "emailmoney", label: "Email Money" },
-                    ].map((m) => (
+                    {paymentProfile.methods.map((m) => (
                       <label
                         key={m.id}
                         className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium"
@@ -1243,13 +1661,24 @@ export default function BatchesPage() {
                         <Checkbox
                           checked={form.allowed_payment_methods.includes(m.id)}
                           onCheckedChange={() =>
-                            setForm((f) => ({
-                              ...f,
-                              allowed_payment_methods: toggleArrayVal(
+                            setForm((f) => {
+                              const toggled = toggleArrayVal(
                                 f.allowed_payment_methods,
                                 m.id
-                              ),
-                            }))
+                              );
+                              const nextCfg = normalizeCountryPaymentConfig(
+                                tenantCountry,
+                                currency,
+                                toggled,
+                                f.payment_gateways
+                              );
+                              return {
+                                ...f,
+                                allowed_payment_methods:
+                                  nextCfg.allowed_payment_methods,
+                                payment_gateways: nextCfg.payment_gateways,
+                              };
+                            })
                           }
                         />
                         {m.label}
@@ -1260,40 +1689,98 @@ export default function BatchesPage() {
 
                 <div className="rounded-xl border border-border bg-background p-4">
                   <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">
-                    Payment Gateways
+                    Payment Gateways (1 Per Method)
                   </p>
-                  <div className="space-y-2 text-xs">
-                    {[
-                      { key: "concerto_vegaah", label: "Concerto Vegaah (UPI)" },
-                      { key: "stripeconnect", label: "Stripe Connect (Global Card)" },
-                      { key: "zumrails", label: "ZumRails (Email Money Canada)" },
-                    ].map((g) => {
-                      const gwKey = g.key as
-                        | "concerto_vegaah"
-                        | "stripeconnect"
-                        | "zumrails";
+                  {(() => {
+                    const onlineMethods = paymentProfile.methods.filter(
+                      (m) =>
+                        m.id !== "cash" &&
+                        form.allowed_payment_methods.includes(m.id)
+                    );
+                    if (onlineMethods.length === 0) {
                       return (
-                        <label key={g.key} className="flex cursor-pointer items-center gap-2 font-medium">
-                          <Checkbox
-                            checked={!!form.payment_gateways[gwKey]?.enabled}
-                            onCheckedChange={(checked) =>
-                              setForm((f) => ({
-                                ...f,
-                                payment_gateways: {
-                                  ...f.payment_gateways,
-                                  [gwKey]: {
-                                    ...f.payment_gateways[gwKey],
-                                    enabled: Boolean(checked),
-                                  },
-                                },
-                              }))
-                            }
-                          />
-                          {g.label}
-                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Select an online payment method on the left to choose its gateway.
+                        </p>
                       );
-                    })}
-                  </div>
+                    }
+                    return (
+                      <div className="space-y-3 text-xs">
+                        {onlineMethods.map((methodDef) => {
+                          const selectedGw =
+                            form.payment_gateways.method_gateways[
+                              methodDef.id as Exclude<PaymentMethodKey, "cash">
+                            ] ?? methodDef.gateways[0];
+
+                          return (
+                            <div
+                              key={methodDef.id}
+                              className="space-y-1.5 rounded-lg border border-border bg-card p-2.5"
+                            >
+                              <p className="font-semibold text-foreground">
+                                {methodDef.label} Gateway
+                                {methodDef.gateways.length > 1
+                                  ? " (Select 1)"
+                                  : ""}
+                              </p>
+                              <div className="flex flex-wrap gap-2">
+                                {methodDef.gateways.map((gwKey) => {
+                                  const active = selectedGw === gwKey;
+                                  const meta = GATEWAY_META[gwKey];
+                                  return (
+                                    <button
+                                      key={gwKey}
+                                      type="button"
+                                      onClick={() =>
+                                        setForm((f) => {
+                                          const nextRaw = {
+                                            ...f.payment_gateways,
+                                            method_gateways: {
+                                              ...f.payment_gateways
+                                                .method_gateways,
+                                              [methodDef.id]: gwKey,
+                                            },
+                                          };
+                                          const nextCfg =
+                                            normalizeCountryPaymentConfig(
+                                              tenantCountry,
+                                              currency,
+                                              f.allowed_payment_methods,
+                                              nextRaw
+                                            );
+                                          return {
+                                            ...f,
+                                            allowed_payment_methods:
+                                              nextCfg.allowed_payment_methods,
+                                            payment_gateways:
+                                              nextCfg.payment_gateways,
+                                          };
+                                        })
+                                      }
+                                      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                                        active
+                                          ? "border-indigo-600 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300"
+                                          : "border-border bg-background text-foreground hover:bg-muted"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`h-3 w-3 rounded-full border-2 ${
+                                          active
+                                            ? "border-indigo-600 bg-indigo-600"
+                                            : "border-muted-foreground"
+                                        }`}
+                                      />
+                                      {meta.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1405,7 +1892,7 @@ export default function BatchesPage() {
               {(coachesRes?.data ?? []).map((c) => (
                 <label
                   key={c.id}
-                  className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-xs"
                 >
                   <Checkbox
                     checked={sellForm.coach_ids.includes(c.id)}
@@ -1416,7 +1903,23 @@ export default function BatchesPage() {
                       }))
                     }
                   />
-                  {c.coach_name}
+                  {c.coach_photo ? (
+                    <CloudImage
+                      src={c.coach_photo}
+                      alt={c.coach_name}
+                      width={64}
+                      height={64}
+                      className="h-7 w-7 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-[10px] font-bold text-emerald-600">
+                      {c.coach_name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground">{c.coach_name}</p>
+                    <p className="text-[11px] text-muted-foreground">{c.email}</p>
+                  </div>
                 </label>
               ))}
             </div>

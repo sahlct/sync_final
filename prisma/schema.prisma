@@ -243,6 +243,7 @@ model Venue {
 
   tenant          Tenant          @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
   batches         Batch[]
+  batch_venues    BatchVenue[]
   class_schedules ClassSchedule[]
 
   @@index([tenant_id, status])
@@ -308,14 +309,17 @@ model Batch {
   parent_template_batch_id String?
 
   // Section 1: General
-  batch_name  String
-  batch_type  BatchType @default(GROUP)
-  skill_level String?
-  age_group   String?
-  visibility  String    @default("PUBLIC")
-  strength    Int       @default(10)
-  description String?
-  batch_image String?
+  batch_name     String
+  batch_type     BatchType @default(GROUP)
+  skill_level    String?
+  age_group      String?
+  age_group_type String    @default("RANGE")
+  age_start      Int?
+  age_end        Int?
+  visibility     String    @default("PUBLIC")
+  strength       Int       @default(10)
+  description    String?
+  batch_image    String?
 
   // Section 2: Class Schedule
   start_date    DateTime?
@@ -344,6 +348,7 @@ model Batch {
   template_batch    Batch?                @relation("SingleBatchTemplates", fields: [parent_template_batch_id], references: [id], onDelete: SetNull)
   derived_batches   Batch[]               @relation("SingleBatchTemplates")
   batch_coaches     BatchCoach[]
+  batch_venues      BatchVenue[]
   enrollments       BatchEnrollment[]
   preferred_regs    RegistrationRequest[] @relation("PreferredBatch")
   assigned_regs     RegistrationRequest[] @relation("AssignedBatch")
@@ -380,6 +385,26 @@ model BatchCoach {
 
   @@unique([batch_id, coach_id])
   @@index([tenant_id, coach_id])
+}
+
+model BatchVenue {
+  id         String   @id @default(cuid())
+  tenant_id  String
+  batch_id   String
+  venue_id   String
+  is_primary Boolean  @default(false)
+
+  status     Int      @default(1)
+  created_at DateTime @default(now())
+  created_by String?
+  updated_at DateTime @updatedAt
+  updated_by String?
+
+  batch Batch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  venue Venue @relation(fields: [venue_id], references: [id], onDelete: Cascade)
+
+  @@unique([batch_id, venue_id])
+  @@index([tenant_id, venue_id])
 }
 
 model Student {
@@ -747,13 +772,15 @@ model VisionLoopMeeting {
   description     String?
   room_code       String    @unique
   short_code      String    @unique
-  scheduled_start DateTime?
-  scheduled_end   DateTime?
-  link_expires_at DateTime?
-  is_link_expired Boolean   @default(false)
-  allow_parents   Boolean   @default(false)
-  meeting_status  String    @default("SCHEDULED")
-  provider        String    @default("WEBRTC_JITSI")
+  scheduled_start  DateTime?
+  scheduled_end    DateTime?
+  actual_started_at DateTime?
+  actual_ended_at   DateTime?
+  link_expires_at  DateTime?
+  is_link_expired  Boolean   @default(false)
+  allow_parents    Boolean   @default(false)
+  meeting_status   String    @default("SCHEDULED")
+  provider         String    @default("WEBRTC_JITSI")
 
   status     Int      @default(1)
   created_at DateTime @default(now())
@@ -761,16 +788,38 @@ model VisionLoopMeeting {
   updated_at DateTime @updatedAt
   updated_by String?
 
-  tenant        Tenant                  @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
-  batch         Batch?                  @relation(fields: [batch_id], references: [id], onDelete: SetNull)
-  host_user     User                    @relation(fields: [host_user_id], references: [id], onDelete: Cascade)
-  join_requests VisionLoopJoinRequest[]
-  peers         VisionLoopPeer[]
-  signals       VisionLoopSignal[]
-  chat_messages VisionLoopMessage[]
+  tenant           Tenant                     @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  batch            Batch?                     @relation(fields: [batch_id], references: [id], onDelete: SetNull)
+  host_user        User                       @relation(fields: [host_user_id], references: [id], onDelete: Cascade)
+  join_requests    VisionLoopJoinRequest[]
+  peers            VisionLoopPeer[]
+  signals          VisionLoopSignal[]
+  chat_messages    VisionLoopMessage[]
+  participant_logs VisionLoopParticipantLog[]
 
   @@index([tenant_id, batch_id, created_at])
   @@index([short_code])
+}
+
+model VisionLoopParticipantLog {
+  id               String    @id @default(cuid())
+  meeting_id       String
+  tenant_id        String
+  peer_key         String    @unique
+  user_id          String?
+  email            String?
+  phone            String?
+  display_name     String
+  role_label       String
+  participant_type String    @default("INTERNAL") // INTERNAL | GUEST
+  joined_at        DateTime  @default(now())
+  last_active_at   DateTime  @default(now())
+  left_at          DateTime?
+
+  meeting VisionLoopMeeting @relation(fields: [meeting_id], references: [id], onDelete: Cascade)
+
+  @@index([meeting_id, joined_at])
+  @@index([tenant_id, meeting_id])
 }
 
 model VisionLoopPeer {

@@ -22,6 +22,7 @@ export async function issueSessionResponse(params: {
     logo: string | null;
     timezone: string;
     currency: string;
+    country?: string | null;
   } | null;
   role: {
     id: string;
@@ -82,7 +83,7 @@ export async function issueSessionResponse(params: {
         full_name: user.full_name,
         is_superadmin: user.is_superadmin,
       },
-      tenant,
+      tenant: ctx?.tenant ?? tenant,
       activePortal: role.portal_type,
       activeRole: role,
       permissions: ctx?.permissions ?? [],

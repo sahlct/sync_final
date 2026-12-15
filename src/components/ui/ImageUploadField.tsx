@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ImageIcon, Upload, X } from "lucide-react";
 import { CloudImage } from "@/components/ui/CloudImage";
 import { Label } from "@/components/ui/label";
@@ -22,7 +22,26 @@ export function ImageUploadField({
   onFileChange,
 }: ImageUploadFieldProps) {
   const { toast } = useToast();
-  const [localPreview, setLocalPreview] = useState<string>("");
+  const [loadedPreview, setLoadedPreview] = useState<{
+    file: File;
+    url: string;
+  } | null>(null);
+
+  // Reload local Data URL whenever mounted with a selected File (persists across tab switches)
+  useEffect(() => {
+    if (!file) return;
+    let cancelled = false;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (!cancelled && typeof reader.result === "string") {
+        setLoadedPreview({ file, url: reader.result });
+      }
+    };
+    reader.readAsDataURL(file);
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const selected = e.target.files?.[0];
@@ -39,24 +58,19 @@ export function ImageUploadField({
     }
 
     onFileChange?.(selected);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setLocalPreview(reader.result);
-      }
-    };
-    reader.readAsDataURL(selected);
     e.target.value = "";
   }
 
   function handleClear() {
-    setLocalPreview("");
+    setLoadedPreview(null);
     onFileChange?.(null);
     onChange("");
   }
 
+  const localPreview =
+    file && loadedPreview?.file === file ? loadedPreview.url : "";
   const hasNewPreview = !!file && !!localPreview;
-  const hasAnyImage = hasNewPreview || !!value;
+  const hasAnyImage = hasNewPreview || !!value || !!file;
 
   return (
     <div className="space-y-1.5">
@@ -116,10 +130,10 @@ export function ImageUploadField({
           </label>
           <p className="truncate text-[11px] text-muted-foreground">
             {file
-              ? `Selected: ${file.name} (uploads on submit)`
+              ? `Selected: ${file.name}`
               : value
               ? `Stored: ${value}`
-              : "PNG, JPG, WebP up to 10MB. Uploads on submit."}
+              : "PNG, JPG, WebP up to 10MB"}
           </p>
         </div>
       </div>

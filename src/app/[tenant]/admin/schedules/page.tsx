@@ -93,7 +93,7 @@ export default function SchedulesPage() {
   const { data: coachesRes } = useQuery({
     queryKey: ["admin", tenant, "sched-coaches"],
     queryFn: () =>
-      apiRequest<Array<{ id: string; coach_name: string }>>(
+      apiRequest<Array<{ id: string; coach_name: string; email: string }>>(
         `/api/tenant/${tenant}/admin/coaches?limit=100`
       ),
   });
@@ -450,7 +450,7 @@ export default function SchedulesPage() {
                 { value: "", label: "Select Coach" },
                 ...(coachesRes?.data ?? []).map((c) => ({
                   value: c.id,
-                  label: c.coach_name,
+                  label: `${c.coach_name} (${c.email})`,
                 })),
               ]}
             />

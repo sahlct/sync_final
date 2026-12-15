@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
+  Gauge,
   MessageSquare,
   Mic,
   MicOff,
@@ -12,6 +13,7 @@ import {
   Pin,
   PinOff,
   Send,
+  SwitchCamera,
   Users,
   Video,
   VideoOff,
@@ -20,6 +22,49 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+type DataMode = "saver" | "standard" | "audio";
+
+const DATA_MODE_CONFIG: Record<
+  DataMode,
+  {
+    label: string;
+    hint: string;
+    width: number;
+    height: number;
+    fps: number;
+    maxVideoKbps: number;
+    maxAudioKbps: number;
+  }
+> = {
+  saver: {
+    label: "Data Saver",
+    hint: "Low data (360p • 15fps • ~160 kbps)",
+    width: 480,
+    height: 360,
+    fps: 15,
+    maxVideoKbps: 160,
+    maxAudioKbps: 28,
+  },
+  standard: {
+    label: "Standard",
+    hint: "Balanced (480p • 20fps • ~400 kbps)",
+    width: 640,
+    height: 480,
+    fps: 20,
+    maxVideoKbps: 400,
+    maxAudioKbps: 40,
+  },
+  audio: {
+    label: "Audio Only",
+    hint: "Minimal data (Voice only)",
+    width: 480,
+    height: 360,
+    fps: 15,
+    maxVideoKbps: 0,
+    maxAudioKbps: 24,
+  },
+};
 
 interface RemotePeerInfo {
   peer_key: string;
@@ -52,7 +97,8 @@ interface SignalApiResponse {
     peers: RemotePeerInfo[];
     signals: SignalMessage[];
     messages?: ChatMessageItem[];
-    iceServers: RTCIceServer[];
+    messagesMode?: "full" | "delta";
+    iceServers?: RTCIceServer[];
   };
 }
 
@@ -96,18 +142,24 @@ function getInitials(name: string): string {
 }
 
 function formatShortName(rawName: string): string {
-  return rawName
-    .replace(/\s*\([^)]*\)\s*/g, " ")
-    .replace(/\s+/g, " ")
-    .trim() || rawName;
+  return (
+    rawName
+      .replace(/\s*\([^)]*\)\s*/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || rawName
+  );
 }
 
 function formatShortRole(rawRole: string): string {
   const normalized = rawRole.trim().toLowerCase();
   if (normalized.includes("admin")) return "Admin";
-  if (normalized.includes("guest") || normalized.includes("approved")) return "Guest";
+  if (normalized.includes("guest") || normalized.includes("approved")) {
+    return "Guest";
+  }
   if (normalized.includes("coach")) return "Coach";
-  if (normalized.includes("student") || normalized.includes("athlete")) return "Student";
+  if (normalized.includes("student") || normalized.includes("athlete")) {
+    return "Student";
+  }
   if (normalized.includes("parent")) return "Parent";
   return formatShortName(rawRole) || "Member";
 }
@@ -117,6 +169,132 @@ function formatTileTag(name: string, roleLabel: string, isSelf: boolean): string
   if (isSelf) return `${shortName} - You`;
   const shortRole = formatShortRole(roleLabel);
   return `${shortName} - ${shortRole}`;
+}
+
+/**
+ * Shapes SDP conservatively for low internet consumption:
+ * sets `b=AS:` video ceiling and enables Opus DTX (`usedtx=1`) so silence consumes ~0 kbps.
+ */
+function shapeSdpForLowBandwidth(
+  sdp: string,
+  videoKbps: number,
+  audioKbps: number
+): string {
+  const lines = sdp.split(/\r\n/);
+  const out: string[] = [];
+  let section: "none" | "audio" | "video" = "none";
+  let videoBwInjected = false;
+  let opusPayload: string | null = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+
+    if (line.startsWith("m=audio ")) {
+      section = "audio";
+    } else if (line.startsWith("m=video ")) {
+      section = "video";
+      videoBwInjected = false;
+    } else if (line.startsWith("m=")) {
+      section = "none";
+    }
+
+    if (section === "video") {
+      if (line.startsWith("b=AS:")) continue;
+      if (line.startsWith("c=") && !videoBwInjected) {
+        out.push(line);
+        const cap = Math.max(64, videoKbps);
+        out.push(`b=AS:${cap}`);
+        videoBwInjected = true;
+        continue;
+      }
+    }
+
+    if (section === "audio") {
+      const rtpmapMatch = line.match(/^a=rtpmap:(\d+)\s+opus\/48000/i);
+      if (rtpmapMatch) {
+        opusPayload = rtpmapMatch[1];
+      }
+      if (opusPayload && line.startsWith(`a=fmtp:${opusPayload} `)) {
+        let updated = line;
+        if (!updated.includes("usedtx=")) updated += ";usedtx=1";
+        if (!updated.includes("maxaveragebitrate=")) {
+          updated += `;maxaveragebitrate=${audioKbps * 1000}`;
+        }
+        out.push(updated);
+        continue;
+      }
+    }
+
+    out.push(line);
+  }
+
+  return out.join("\r\n");
+}
+
+/**
+ * Applies adaptive RTCRtpSender bitrate, framerate, and pause state across peer connections.
+ */
+async function applySenderBandwidthCap(
+  pc: RTCPeerConnection,
+  mode: DataMode,
+  peerCount: number,
+  videoActive: boolean,
+  isScreenSharing: boolean
+) {
+  const cfg = DATA_MODE_CONFIG[mode];
+  const adaptiveVideoKbps = isScreenSharing
+    ? 350
+    : mode === "audio" || !videoActive
+      ? 0
+      : mode === "saver"
+        ? peerCount <= 2
+          ? cfg.maxVideoKbps
+          : peerCount <= 4
+            ? 110
+            : 80
+        : peerCount <= 2
+          ? cfg.maxVideoKbps
+          : 250;
+
+  const adaptiveFps = isScreenSharing
+    ? 8
+    : mode === "saver" && peerCount > 2
+      ? 12
+      : cfg.fps;
+
+  for (const sender of pc.getSenders()) {
+    const kind = sender.track?.kind;
+    if (!kind) continue;
+
+    try {
+      const params = sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) continue;
+
+      if (kind === "video") {
+        const shouldSend = isScreenSharing || (videoActive && mode !== "audio");
+        for (const enc of params.encodings) {
+          enc.active = shouldSend;
+          if (shouldSend && adaptiveVideoKbps > 0) {
+            enc.maxBitrate = adaptiveVideoKbps * 1000;
+            enc.maxFramerate = adaptiveFps;
+            if (!isScreenSharing && mode === "saver" && peerCount >= 4) {
+              enc.scaleResolutionDownBy = 1.5;
+            } else {
+              enc.scaleResolutionDownBy = 1;
+            }
+          }
+        }
+      } else if (kind === "audio") {
+        for (const enc of params.encodings) {
+          enc.maxBitrate = cfg.maxAudioKbps * 1000;
+        }
+      }
+
+      await sender.setParameters(params);
+    } catch {
+      // Some mobile browsers ignore optional encoding fields; ignore safely
+    }
+  }
 }
 
 function RemoteAudioElement({
@@ -249,11 +427,20 @@ export function VisionLoopStage({
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [screenOn, setScreenOn] = useState(false);
+  const [dataMode, setDataMode] = useState<DataMode>("saver");
+
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [displayStream, setDisplayStream] = useState<MediaStream | null>(null);
 
   const [hasAudioDevice, setHasAudioDevice] = useState(true);
   const [hasVideoDevice, setHasVideoDevice] = useState(true);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [canSwitchCamera, setCanSwitchCamera] = useState(false);
+  const [isBackCamera, setIsBackCamera] = useState(false);
+  const [switchingCam, setSwitchingCam] = useState(false);
+
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [unlockCounter, setUnlockCounter] = useState(0);
 
@@ -276,7 +463,10 @@ export function VisionLoopStage({
   const audioOnRef = useRef(true);
   const videoOnRef = useRef(true);
   const screenOnRef = useRef(false);
+  const dataModeRef = useRef<DataMode>("saver");
   const chatOpenRef = useRef(false);
+  const lastMessageAtRef = useRef<string | null>(null);
+  const needIceServersRef = useRef(true);
   const triggerSyncRef = useRef<((chatMessage?: string) => void) | null>(null);
 
   useEffect(() => {
@@ -292,7 +482,42 @@ export function VisionLoopStage({
     setUnlockCounter((c) => c + 1);
   }, []);
 
-  // Initialize local camera/mic + multi-peer WebRTC signaling
+  const applyBandwidthAcrossAllPeers = useCallback(
+    async (nextMode: DataMode, videoActive: boolean, isScreen: boolean) => {
+      const entries = Array.from(pcsRef.current.values());
+      const peerCount = Math.max(1, entries.length);
+      for (const pc of entries) {
+        await applySenderBandwidthCap(
+          pc,
+          nextMode,
+          peerCount,
+          videoActive,
+          isScreen
+        );
+      }
+    },
+    []
+  );
+
+  // Sync camera devices dynamically
+  const refreshCameraInventory = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+      return;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === "videoinput");
+      setVideoDevices(cams);
+      const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(
+        navigator.userAgent
+      );
+      setCanSwitchCamera(cams.length > 1 || (cams.length >= 1 && isMobileUa));
+    } catch {
+      // ignore enumeration failures
+    }
+  }, []);
+
+  // Initialize local camera/mic + adaptive low-data multi-peer WebRTC signaling
   useEffect(() => {
     let active = true;
     const peerKey = `p_${Date.now().toString(36)}_${Math.random()
@@ -315,7 +540,7 @@ export function VisionLoopStage({
       { urls: "stun:stun.cloudflare.com:3478" },
     ];
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let inFlight = false;
     let syncPending = false;
     let queuedChatMessage: string | undefined;
@@ -332,6 +557,30 @@ export function VisionLoopStage({
     function updateConnState(remoteKey: string, state: RTCPeerConnectionState) {
       if (!active) return;
       setConnStates((prev) => ({ ...prev, [remoteKey]: state }));
+    }
+
+    function computeNextPollDelayMs(): number {
+      const entries = Array.from(pcs.values());
+      if (entries.length === 0) {
+        return 3000;
+      }
+      const hasNegotiating = entries.some(
+        (pc) =>
+          pc.connectionState === "new" ||
+          pc.connectionState === "connecting" ||
+          pc.signalingState !== "stable"
+      );
+      return hasNegotiating ? 1600 : 4500;
+    }
+
+    function scheduleNextPoll() {
+      if (!active) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(() => {
+        void exchangeSignals().finally(() => {
+          if (active) scheduleNextPoll();
+        });
+      }, computeNextPollDelayMs());
     }
 
     function enqueueSignal(
@@ -374,7 +623,36 @@ export function VisionLoopStage({
           delete next[remoteKey];
           return next;
         });
+        void applyBandwidthAcrossAllPeers(
+          dataModeRef.current,
+          videoOnRef.current,
+          screenOnRef.current
+        );
       }
+    }
+
+    async function setShapedLocalDescription(
+      pc: RTCPeerConnection,
+      desc: RTCSessionDescriptionInit
+    ) {
+      const modeCfg = DATA_MODE_CONFIG[dataModeRef.current];
+      const videoKbps = screenOnRef.current
+        ? 350
+        : modeCfg.maxVideoKbps || 120;
+      if (desc.sdp) {
+        try {
+          const shaped = shapeSdpForLowBandwidth(
+            desc.sdp,
+            videoKbps,
+            modeCfg.maxAudioKbps
+          );
+          await pc.setLocalDescription({ type: desc.type, sdp: shaped });
+          return;
+        } catch {
+          // Fallback cleanly to unmodified SDP if browser rejects custom fmtp line
+        }
+      }
+      await pc.setLocalDescription(desc);
     }
 
     function getOrCreatePeerConnection(remoteKey: string): RTCPeerConnection {
@@ -383,7 +661,7 @@ export function VisionLoopStage({
 
       const pc = new RTCPeerConnection({
         iceServers,
-        iceCandidatePoolSize: 4,
+        iceCandidatePoolSize: 2,
       });
 
       const localCam = localStreamRef.current;
@@ -407,7 +685,6 @@ export function VisionLoopStage({
       } else if (videoTracks.length > 0 && localCam) {
         videoTracks.forEach((t) => pc.addTrack(t, localCam));
       } else {
-        // Keep a sendrecv video transceiver ready so Screen Share can attach a track anytime
         pc.addTransceiver("video", { direction: "sendrecv" });
       }
 
@@ -428,6 +705,9 @@ export function VisionLoopStage({
         if (!ms.getTracks().some((t) => t.id === event.track.id)) {
           ms.addTrack(event.track);
         }
+        if (event.track.kind === "video") {
+          event.track.enabled = dataModeRef.current !== "audio";
+        }
         event.track.onunmute = () => {
           const current = remoteMediaMap.get(remoteKey);
           if (current) {
@@ -447,7 +727,13 @@ export function VisionLoopStage({
 
       pc.onconnectionstatechange = () => {
         updateConnState(remoteKey, pc.connectionState);
-        if (pc.connectionState === "failed" && peerKey > remoteKey) {
+        if (pc.connectionState === "connected") {
+          void applyBandwidthAcrossAllPeers(
+            dataModeRef.current,
+            videoOnRef.current,
+            screenOnRef.current
+          );
+        } else if (pc.connectionState === "failed" && peerKey > remoteKey) {
           void sendOfferToPeer(remoteKey, pc, true);
         }
       };
@@ -465,7 +751,14 @@ export function VisionLoopStage({
         const offer = await pc.createOffer(
           iceRestart ? { iceRestart: true } : undefined
         );
-        await pc.setLocalDescription(offer);
+        await setShapedLocalDescription(pc, offer);
+        await applySenderBandwidthCap(
+          pc,
+          dataModeRef.current,
+          Math.max(1, pcs.size),
+          videoOnRef.current,
+          screenOnRef.current
+        );
         if (pc.localDescription) {
           enqueueSignal(remoteKey, "OFFER", pc.localDescription.toJSON(), true);
         }
@@ -508,7 +801,14 @@ export function VisionLoopStage({
           await pc.setRemoteDescription(new RTCSessionDescription(desc));
           await flushQueuedIce(sig.from_peer, pc);
           const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
+          await setShapedLocalDescription(pc, answer);
+          await applySenderBandwidthCap(
+            pc,
+            dataModeRef.current,
+            Math.max(1, pcs.size),
+            videoOnRef.current,
+            screenOnRef.current
+          );
           if (pc.localDescription) {
             enqueueSignal(
               sig.from_peer,
@@ -564,8 +864,12 @@ export function VisionLoopStage({
             meetingId,
             peerKey,
             audioOn: audioOnRef.current,
-            videoOn: videoOnRef.current,
+            videoOn: videoOnRef.current && dataModeRef.current !== "audio",
             screenOn: screenOnRef.current,
+            ...(lastMessageAtRef.current
+              ? { afterMessageAt: lastMessageAtRef.current }
+              : {}),
+            needIceServers: needIceServersRef.current,
             ...(pendingChat ? { chatMessage: pendingChat } : {}),
             outgoingSignals: toSend,
             ackSignalIds: toAck,
@@ -583,16 +887,34 @@ export function VisionLoopStage({
           json.data.iceServers.length > 0
         ) {
           iceServers = json.data.iceServers;
+          needIceServersRef.current = false;
         }
 
         const peers = json.data.peers ?? [];
         setRemotePeers(peers);
 
-        if (Array.isArray(json.data.messages)) {
-          const nextMsgs = json.data.messages;
-          setMessages(nextMsgs);
-          if (chatOpenRef.current) {
-            setSeenMsgCount(nextMsgs.length);
+        if (Array.isArray(json.data.messages) && json.data.messages.length > 0) {
+          const incoming = json.data.messages;
+          const newest = incoming[incoming.length - 1];
+          if (newest?.created_at) {
+            lastMessageAtRef.current = newest.created_at;
+          }
+          if (json.data.messagesMode === "delta") {
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const appended = incoming.filter((m) => !seen.has(m.id));
+              if (appended.length === 0) return prev;
+              const nextAll = [...prev, ...appended];
+              if (chatOpenRef.current) {
+                setSeenMsgCount(nextAll.length);
+              }
+              return nextAll;
+            });
+          } else {
+            setMessages(incoming);
+            if (chatOpenRef.current) {
+              setSeenMsgCount(incoming.length);
+            }
           }
         }
 
@@ -653,13 +975,15 @@ export function VisionLoopStage({
     }
 
     async function initMediaAndJoin() {
+      const saverCfg = DATA_MODE_CONFIG.saver;
       let stream: MediaStream | null = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: {
             facingMode: "user",
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
+            width: { ideal: saverCfg.width },
+            height: { ideal: saverCfg.height },
+            frameRate: { ideal: saverCfg.fps, max: 18 },
           },
           audio: {
             echoCancellation: true,
@@ -692,7 +1016,9 @@ export function VisionLoopStage({
       setDisplayStream(stream);
 
       const gotAudio = (stream?.getAudioTracks().length ?? 0) > 0;
-      const gotVideo = (stream?.getVideoTracks().length ?? 0) > 0;
+      const videoTrack = stream?.getVideoTracks()[0];
+      const gotVideo = Boolean(videoTrack);
+
       audioOnRef.current = gotAudio;
       videoOnRef.current = gotVideo;
       setHasAudioDevice(gotAudio);
@@ -700,23 +1026,41 @@ export function VisionLoopStage({
       setMicOn(gotAudio);
       setCamOn(gotVideo);
 
+      if (videoTrack) {
+        const settings = videoTrack.getSettings();
+        if (settings.deviceId) {
+          setActiveDeviceId(settings.deviceId);
+        }
+        if (settings.facingMode === "environment") {
+          setFacingMode("environment");
+          setIsBackCamera(true);
+        }
+      }
+
+      await refreshCameraInventory();
       await exchangeSignals();
       if (!active) return;
 
-      pollTimer = setInterval(() => {
-        void exchangeSignals();
-      }, 1500);
+      scheduleNextPoll();
     }
 
     window.addEventListener("beforeunload", sendLeaveBeacon);
+    navigator.mediaDevices?.addEventListener?.(
+      "devicechange",
+      refreshCameraInventory
+    );
     void initMediaAndJoin();
 
     return () => {
       active = false;
       triggerSyncRef.current = null;
       window.removeEventListener("beforeunload", sendLeaveBeacon);
+      navigator.mediaDevices?.removeEventListener?.(
+        "devicechange",
+        refreshCameraInventory
+      );
       if (flushTimer) clearTimeout(flushTimer);
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimer) clearTimeout(pollTimer);
       sendLeaveBeacon();
       pcs.forEach((pc) => {
         try {
@@ -732,7 +1076,7 @@ export function VisionLoopStage({
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
       screenStreamRef.current = null;
     };
-  }, [meetingId]);
+  }, [meetingId, applyBandwidthAcrossAllPeers, refreshCameraInventory]);
 
   // Monitor audio levels across active streams to highlight/promote active speaker
   useEffect(() => {
@@ -746,7 +1090,11 @@ export function VisionLoopStage({
     let ctx: AudioContext | null = null;
     const monitors = new Map<
       string,
-      { analyser: AnalyserNode; data: Uint8Array<ArrayBuffer>; source: MediaStreamAudioSourceNode }
+      {
+        analyser: AnalyserNode;
+        data: Uint8Array<ArrayBuffer>;
+        source: MediaStreamAudioSourceNode;
+      }
     >();
 
     function syncMonitors() {
@@ -790,7 +1138,7 @@ export function VisionLoopStage({
           });
         }
       } catch {
-        // Ignore AudioContext restriction errors until gesture
+        // Ignore AudioContext restriction errors until user gesture
       }
     }
 
@@ -799,7 +1147,7 @@ export function VisionLoopStage({
     const timer = setInterval(() => {
       if (!ctx || ctx.state === "suspended") return;
       let loudestKey: string | null = null;
-      let loudestLevel = 12; // threshold to suppress ambient noise
+      let loudestLevel = 12;
 
       monitors.forEach((m, key) => {
         m.analyser.getByteFrequencyData(m.data);
@@ -849,6 +1197,169 @@ export function VisionLoopStage({
         await videoTransceiver.sender.replaceTrack(nextTrack).catch(() => {});
       }
     }
+    await applyBandwidthAcrossAllPeers(
+      dataModeRef.current,
+      videoOnRef.current,
+      screenOnRef.current
+    );
+  }
+
+  async function switchCamera() {
+    unlockAudio();
+    setMenuOpen(false);
+    if (!hasVideoDevice || !camOn || screenOn || switchingCam) return;
+
+    setSwitchingCam(true);
+    const modeCfg = DATA_MODE_CONFIG[dataModeRef.current];
+
+    try {
+      let nextStream: MediaStream | null = null;
+      let chosenDevice: MediaDeviceInfo | null = null;
+      let nextFacing: "user" | "environment" =
+        facingMode === "user" ? "environment" : "user";
+
+      if (videoDevices.length > 1) {
+        const currentIdx = activeDeviceId
+          ? videoDevices.findIndex((d) => d.deviceId === activeDeviceId)
+          : -1;
+        const nextIdx = (currentIdx + 1) % videoDevices.length;
+        chosenDevice = videoDevices[nextIdx];
+        try {
+          nextStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              deviceId: { exact: chosenDevice.deviceId },
+              width: { ideal: modeCfg.width },
+              height: { ideal: modeCfg.height },
+              frameRate: { ideal: modeCfg.fps, max: 20 },
+            },
+            audio: false,
+          });
+        } catch {
+          nextStream = null;
+        }
+      }
+
+      if (!nextStream) {
+        try {
+          nextStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { exact: nextFacing },
+              width: { ideal: modeCfg.width },
+              height: { ideal: modeCfg.height },
+              frameRate: { ideal: modeCfg.fps, max: 20 },
+            },
+            audio: false,
+          });
+        } catch {
+          nextStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: nextFacing },
+              width: { ideal: modeCfg.width },
+              height: { ideal: modeCfg.height },
+              frameRate: { ideal: modeCfg.fps, max: 20 },
+            },
+            audio: false,
+          });
+        }
+      }
+
+      const newVideoTrack = nextStream.getVideoTracks()[0];
+      if (!newVideoTrack) {
+        nextStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      const oldStream = localStreamRef.current;
+      const oldAudioTracks = oldStream?.getAudioTracks() ?? [];
+      oldStream?.getVideoTracks().forEach((t) => t.stop());
+
+      const updatedLocal = new MediaStream([...oldAudioTracks, newVideoTrack]);
+      localStreamRef.current = updatedLocal;
+      setLocalStream(updatedLocal);
+      if (!screenOnRef.current) {
+        setDisplayStream(updatedLocal);
+      }
+
+      const settings = newVideoTrack.getSettings();
+      if (settings.deviceId) {
+        setActiveDeviceId(settings.deviceId);
+      } else if (chosenDevice) {
+        setActiveDeviceId(chosenDevice.deviceId);
+      }
+
+      if (settings.facingMode === "environment") {
+        nextFacing = "environment";
+      } else if (settings.facingMode === "user") {
+        nextFacing = "user";
+      } else if (chosenDevice?.label) {
+        nextFacing = /back|rear|environment/i.test(chosenDevice.label)
+          ? "environment"
+          : "user";
+      }
+      setFacingMode(nextFacing);
+      setIsBackCamera(
+        nextFacing === "environment" ||
+          /back|rear|environment/i.test(newVideoTrack.label || "")
+      );
+
+      await replaceVideoTrackAcrossPeers(newVideoTrack);
+      await refreshCameraInventory();
+    } catch {
+      setStageNotice("Unable to switch camera on this device.");
+      setTimeout(() => setStageNotice(null), 3000);
+    } finally {
+      setSwitchingCam(false);
+    }
+  }
+
+  async function changeDataMode(nextMode: DataMode) {
+    unlockAudio();
+    setDataMode(nextMode);
+    dataModeRef.current = nextMode;
+    setMenuOpen(false);
+
+    const cfg = DATA_MODE_CONFIG[nextMode];
+
+    // Toggle incoming video playback to save download data in Audio Only mode
+    Object.values(remoteStreams).forEach((rs) => {
+      rs.getVideoTracks().forEach((t) => {
+        t.enabled = nextMode !== "audio";
+      });
+    });
+
+    if (nextMode === "audio") {
+      if (screenOnRef.current) {
+        await stopScreenShare();
+      }
+      setCamOn(false);
+      videoOnRef.current = false;
+      localStreamRef.current?.getVideoTracks().forEach((t) => {
+        t.enabled = false;
+      });
+    } else {
+      const camTracks = localStreamRef.current?.getVideoTracks() ?? [];
+      for (const track of camTracks) {
+        await track
+          .applyConstraints({
+            width: { ideal: cfg.width },
+            height: { ideal: cfg.height },
+            frameRate: { ideal: cfg.fps, max: cfg.fps + 2 },
+          })
+          .catch(() => {});
+        track.enabled = true;
+      }
+      if (hasVideoDevice && camTracks.length > 0) {
+        setCamOn(true);
+        videoOnRef.current = true;
+      }
+    }
+
+    await applyBandwidthAcrossAllPeers(
+      nextMode,
+      videoOnRef.current,
+      screenOnRef.current
+    );
+    triggerSyncRef.current?.();
   }
 
   async function stopScreenShare() {
@@ -859,7 +1370,7 @@ export function VisionLoopStage({
 
     const camTrack = localStreamRef.current?.getVideoTracks()[0] ?? null;
     if (camTrack) {
-      camTrack.enabled = videoOnRef.current;
+      camTrack.enabled = videoOnRef.current && dataModeRef.current !== "audio";
     }
     setDisplayStream(localStreamRef.current);
     await replaceVideoTrackAcrossPeers(camTrack);
@@ -882,13 +1393,19 @@ export function VisionLoopStage({
 
     try {
       const screen = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: {
+          frameRate: { ideal: 8, max: 10 },
+        },
         audio: false,
       });
       const screenTrack = screen.getVideoTracks()[0];
       if (!screenTrack) {
         screen.getTracks().forEach((t) => t.stop());
         return;
+      }
+
+      if ("contentHint" in screenTrack) {
+        screenTrack.contentHint = "detail";
       }
 
       screenTrack.onended = () => {
@@ -909,12 +1426,21 @@ export function VisionLoopStage({
   function toggleCam() {
     unlockAudio();
     if (!hasVideoDevice || screenOn) return;
+    if (dataModeRef.current === "audio") {
+      void changeDataMode("saver");
+      return;
+    }
     const next = !camOn;
     setCamOn(next);
     videoOnRef.current = next;
     localStreamRef.current?.getVideoTracks().forEach((t) => {
       t.enabled = next;
     });
+    void applyBandwidthAcrossAllPeers(
+      dataModeRef.current,
+      next,
+      screenOnRef.current
+    );
     triggerSyncRef.current?.();
   }
 
@@ -947,6 +1473,7 @@ export function VisionLoopStage({
 
   // Assemble participant list cleanly with short labels
   const participants: StageParticipant[] = useMemo(() => {
+    const effectiveLocalCam = camOn && dataMode !== "audio";
     const selfItem: StageParticipant = {
       key: selfPeerKey,
       isSelf: true,
@@ -954,17 +1481,21 @@ export function VisionLoopStage({
       shortName: formatShortName(displayName),
       shortLabel: formatTileTag(displayName, roleLabel, true),
       audioOn: micOn && hasAudioDevice,
-      videoOn: screenOn || (camOn && hasVideoDevice),
+      videoOn: screenOn || (effectiveLocalCam && hasVideoDevice),
       screenOn,
       hasMediaVideo:
-        screenOn || (camOn && hasVideoDevice && (displayStream?.getVideoTracks().length ?? 0) > 0),
+        screenOn ||
+        (effectiveLocalCam &&
+          hasVideoDevice &&
+          (displayStream?.getVideoTracks().length ?? 0) > 0),
       stream: displayStream,
     };
 
     const remotes: StageParticipant[] = remotePeers.map((p) => {
       const rs = remoteStreams[p.peer_key] ?? null;
       const hasTracks = (rs?.getVideoTracks().length ?? 0) > 0;
-      const isVideoOrScreen = Boolean(p.screen_on || p.video_on);
+      const isVideoOrScreen =
+        dataMode !== "audio" && Boolean(p.screen_on || p.video_on);
       return {
         key: p.peer_key,
         isSelf: false,
@@ -989,6 +1520,7 @@ export function VisionLoopStage({
     hasAudioDevice,
     screenOn,
     camOn,
+    dataMode,
     hasVideoDevice,
     displayStream,
     remotePeers,
@@ -1049,7 +1581,9 @@ export function VisionLoopStage({
         <ParticipantVideoSurface
           stream={mainParticipant.stream}
           active={mainParticipant.hasMediaVideo}
-          mirror={mainParticipant.isSelf && !mainParticipant.screenOn}
+          mirror={
+            mainParticipant.isSelf && !mainParticipant.screenOn && !isBackCamera
+          }
           contain={mainParticipant.screenOn}
         />
 
@@ -1062,20 +1596,31 @@ export function VisionLoopStage({
             >
               {getInitials(mainParticipant.shortName)}
             </div>
+            {dataMode === "audio" && (
+              <p className="mt-3 rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-slate-300">
+                Audio Only Mode • Minimal Data
+              </p>
+            )}
             {participants.length === 1 && (
-              <p className="mt-4 text-xs text-slate-400">
+              <p className="mt-3 text-xs text-slate-400">
                 Waiting for others to join...
               </p>
             )}
           </div>
         )}
 
-        {/* Top Bar Overlays Inside Big Tile (Audio Unblock + Presenter/Pin) */}
+        {/* Top Bar Overlays Inside Big Tile (Data Badge + Audio Unblock + Camera Switch + Pin) */}
         <div className="absolute left-3 right-3 top-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {mainParticipant.screenOn && (
               <span className="inline-flex items-center gap-1 rounded-full bg-indigo-600/90 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
                 <MonitorUp className="h-3 w-3" /> Presenting
+              </span>
+            )}
+            {dataMode !== "standard" && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-medium text-emerald-300 backdrop-blur-md">
+                <Gauge className="h-3 w-3" />
+                {DATA_MODE_CONFIG[dataMode].label}
               </span>
             )}
             {!mainParticipant.isSelf &&
@@ -1099,6 +1644,18 @@ export function VisionLoopStage({
               >
                 <Volume2 className="h-4 w-4" />
                 <span>Unmute Audio</span>
+              </button>
+            )}
+            {hasVideoDevice && camOn && !screenOn && canSwitchCamera && (
+              <button
+                type="button"
+                onClick={() => void switchCamera()}
+                disabled={switchingCam}
+                title="Switch Front / Back Camera"
+                aria-label="Switch camera"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/75 disabled:opacity-50"
+              >
+                <SwitchCamera className="h-4 w-4" />
               </button>
             )}
             {pinnedKey === mainParticipant.key ? (
@@ -1180,7 +1737,7 @@ export function VisionLoopStage({
                   <ParticipantVideoSurface
                     stream={p.stream}
                     active={p.hasMediaVideo}
-                    mirror={p.isSelf && !p.screenOn}
+                    mirror={p.isSelf && !p.screenOn && !isBackCamera}
                     contain={p.screenOn}
                   />
 
@@ -1266,7 +1823,7 @@ export function VisionLoopStage({
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-semibold text-[11px]">
+                    <span className="text-[11px] font-semibold">
                       {formatTileTag(
                         m.sender_name,
                         m.sender_role,
@@ -1308,10 +1865,10 @@ export function VisionLoopStage({
         </div>
       )}
 
-      {/* 3-Dot More Options Popover */}
+      {/* 3-Dot More Options Popover (Chat, Screen Share, Switch Camera, Low Data Modes) */}
       {menuOpen && (
         <div className="relative flex justify-center">
-          <div className="absolute bottom-2 z-30 w-56 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-xl">
+          <div className="absolute bottom-2 z-30 w-64 overflow-hidden rounded-2xl border border-border bg-card p-1.5 shadow-xl">
             <button
               type="button"
               onClick={() => {
@@ -1352,6 +1909,52 @@ export function VisionLoopStage({
               />
               <span>{screenOn ? "Stop Screen Share" : "Share Screen"}</span>
             </button>
+
+            {hasVideoDevice && camOn && !screenOn && canSwitchCamera && (
+              <button
+                type="button"
+                disabled={switchingCam}
+                onClick={() => void switchCamera()}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+              >
+                <SwitchCamera className="h-4 w-4 text-sky-500" />
+                <span>
+                  {isBackCamera ? "Switch to Front Camera" : "Switch to Back Camera"}
+                </span>
+              </button>
+            )}
+
+            <div className="my-1 border-t border-border pt-1.5">
+              <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Data Usage Mode
+              </p>
+              {(["saver", "standard", "audio"] as DataMode[]).map((modeKey) => {
+                const cfg = DATA_MODE_CONFIG[modeKey];
+                const activeMode = dataMode === modeKey;
+                return (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    onClick={() => void changeDataMode(modeKey)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
+                      activeMode
+                        ? "bg-indigo-600/12 font-semibold text-indigo-600 dark:text-indigo-400"
+                        : "text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <div>
+                      <p>{cfg.label}</p>
+                      <p className="text-[10px] font-normal text-muted-foreground">
+                        {cfg.hint}
+                      </p>
+                    </div>
+                    {activeMode && (
+                      <span className="h-2 w-2 rounded-full bg-indigo-500" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -1364,15 +1967,23 @@ export function VisionLoopStage({
             type="button"
             onClick={toggleCam}
             disabled={!hasVideoDevice || screenOn}
-            title={camOn ? "Turn off camera" : "Turn on camera"}
-            aria-label={camOn ? "Turn off camera" : "Turn on camera"}
+            title={
+              camOn && dataMode !== "audio" ? "Turn off camera" : "Turn on camera"
+            }
+            aria-label={
+              camOn && dataMode !== "audio" ? "Turn off camera" : "Turn on camera"
+            }
             className={`flex h-11 w-12 items-center justify-center rounded-2xl transition disabled:opacity-50 ${
-              camOn
+              camOn && dataMode !== "audio"
                 ? "bg-[#33353a] text-white hover:bg-[#3f4248]"
                 : "bg-rose-200 text-rose-900 hover:bg-rose-300"
             }`}
           >
-            {camOn ? <Video className="h-5 w-5" /> : <VideoOff className="h-5 w-5" />}
+            {camOn && dataMode !== "audio" ? (
+              <Video className="h-5 w-5" />
+            ) : (
+              <VideoOff className="h-5 w-5" />
+            )}
           </button>
 
           {/* Mic Toggle */}
@@ -1391,14 +2002,14 @@ export function VisionLoopStage({
             {micOn ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
           </button>
 
-          {/* 3-Dot More Options (Chat & Screen Share) */}
+          {/* 3-Dot More Options */}
           <button
             type="button"
             onClick={() => {
               unlockAudio();
               setMenuOpen((prev) => !prev);
             }}
-            title="More options (Chat & Screen Share)"
+            title="More options (Chat, Screen Share, Camera, Data Saver)"
             aria-label="More options"
             className={`relative flex h-11 w-11 items-center justify-center rounded-full transition ${
               menuOpen || screenOn || chatOpen

@@ -72,7 +72,7 @@ export function VisionLoopRoom() {
       return res.data;
     },
     retry: false,
-    refetchInterval: isHostOrAdmin ? 5000 : false,
+    refetchInterval: isHostOrAdmin ? 15000 : false,
   });
 
   const patchMeetingMutation = useMutation({

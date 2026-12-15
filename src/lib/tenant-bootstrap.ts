@@ -12,22 +12,21 @@ export async function ensurePermissionCatalog(
 ) {
   const defs = getAllPermissionDefinitions();
   const existing = await db.permission.findMany({
-    select: { id: true, code: true },
+    select: { code: true },
   });
-  const existingMap = new Map(existing.map((p) => [p.code, p.id]));
+  const existingCodes = new Set(existing.map((p) => p.code));
 
-  for (const def of defs) {
-    if (!existingMap.has(def.code)) {
-      const created = await db.permission.create({
-        data: {
-          ...def,
-          status: 1,
-          created_by: actorId ?? null,
-          updated_by: actorId ?? null,
-        },
-      });
-      existingMap.set(created.code, created.id);
-    }
+  const missing = defs.filter((def) => !existingCodes.has(def.code));
+  if (missing.length > 0) {
+    await db.permission.createMany({
+      data: missing.map((def) => ({
+        ...def,
+        status: 1,
+        created_by: actorId ?? null,
+        updated_by: actorId ?? null,
+      })),
+      skipDuplicates: true,
+    });
   }
 
   return db.permission.findMany({ where: { status: 1 } });
@@ -42,22 +41,20 @@ export async function ensureSuperadminSidebar(
   });
   if (count > 0) return;
 
-  for (const item of DEFAULT_SIDEBAR_CONFIG.SUPERADMIN) {
-    await db.sidebarMenuItem.create({
-      data: {
-        tenant_id: null,
-        portal_type: "SUPERADMIN",
-        title: item.title,
-        route_path: item.route_path ?? null,
-        icon: item.icon,
-        permission_code: item.permission_code ?? null,
-        sort_order: item.sort_order,
-        status: 1,
-        created_by: actorId ?? null,
-        updated_by: actorId ?? null,
-      },
-    });
-  }
+  await db.sidebarMenuItem.createMany({
+    data: DEFAULT_SIDEBAR_CONFIG.SUPERADMIN.map((item) => ({
+      tenant_id: null,
+      portal_type: "SUPERADMIN" as PortalType,
+      title: item.title,
+      route_path: item.route_path ?? null,
+      icon: item.icon,
+      permission_code: item.permission_code ?? null,
+      sort_order: item.sort_order,
+      status: 1,
+      created_by: actorId ?? null,
+      updated_by: actorId ?? null,
+    })),
+  });
 }
 
 export async function provisionTenantDefaults(
@@ -99,18 +96,25 @@ export async function provisionTenantDefaults(
     },
   ];
 
+  const existingRoles = await db.role.findMany({
+    where: {
+      tenant_id: tenantId,
+      slug: { in: portalRoles.map((r) => r.slug) },
+    },
+  });
+  const roleBySlug = new Map(existingRoles.map((r) => [r.slug, r]));
+
   const createdRoles: Record<string, string> = {};
+  const rolePermissionsToCreate: Array<{
+    role_id: string;
+    permission_id: string;
+    status: number;
+    created_by: string | null;
+    updated_by: string | null;
+  }> = [];
 
   for (const roleDef of portalRoles) {
-    let role = await db.role.findUnique({
-      where: {
-        tenant_id_slug: {
-          tenant_id: tenantId,
-          slug: roleDef.slug,
-        },
-      },
-    });
-
+    let role = roleBySlug.get(roleDef.slug);
     if (!role) {
       role = await db.role.create({
         data: {
@@ -129,41 +133,79 @@ export async function provisionTenantDefaults(
 
     createdRoles[roleDef.portal] = role.id;
 
-    const matchingPerms = allPermissions.filter(
-      (p) => p.portal_scope === roleDef.portal
-    );
-    for (const perm of matchingPerms) {
-      await db.rolePermission.upsert({
-        where: {
-          role_id_permission_id: {
-            role_id: role.id,
-            permission_id: perm.id,
-          },
-        },
-        update: { status: 1 },
-        create: {
+    for (const perm of allPermissions) {
+      if (perm.portal_scope === roleDef.portal) {
+        rolePermissionsToCreate.push({
           role_id: role.id,
           permission_id: perm.id,
           status: 1,
           created_by: actorId ?? null,
           updated_by: actorId ?? null,
-        },
-      });
+        });
+      }
     }
   }
 
-  // Provision dynamic sidebar items for each tenant portal
+  if (rolePermissionsToCreate.length > 0) {
+    await db.rolePermission.createMany({
+      data: rolePermissionsToCreate,
+      skipDuplicates: true,
+    });
+  }
+
+  // Provision dynamic sidebar items cleanly in minimal queries
+  const existingSidebarPortals = await db.sidebarMenuItem.findMany({
+    where: { tenant_id: tenantId },
+    distinct: ["portal_type"],
+    select: { portal_type: true },
+  });
+  const populatedPortals = new Set(
+    existingSidebarPortals.map((s) => s.portal_type)
+  );
+
+  const leafParentsToCreate: Array<Prisma.SidebarMenuItemCreateManyInput> = [];
+  const childNodesToCreate: Array<Prisma.SidebarMenuItemCreateManyInput> = [];
+
   const portals: PortalType[] = ["ADMIN", "COACH", "STUDENT", "PARENT"];
   for (const portal of portals) {
-    const existingSidebar = await db.sidebarMenuItem.count({
-      where: { tenant_id: tenantId, portal_type: portal },
-    });
-    if (existingSidebar > 0) continue;
+    if (populatedPortals.has(portal)) continue;
 
     const nodes = DEFAULT_SIDEBAR_CONFIG[portal];
     for (const node of nodes) {
-      const parentItem = await db.sidebarMenuItem.create({
-        data: {
+      if (node.children?.length) {
+        const parentItem = await db.sidebarMenuItem.create({
+          data: {
+            tenant_id: tenantId,
+            portal_type: portal,
+            parent_id: null,
+            title: node.title,
+            route_path: node.route_path ?? null,
+            icon: node.icon,
+            permission_code: node.permission_code ?? null,
+            sort_order: node.sort_order,
+            status: 1,
+            created_by: actorId ?? null,
+            updated_by: actorId ?? null,
+          },
+        });
+
+        for (const child of node.children) {
+          childNodesToCreate.push({
+            tenant_id: tenantId,
+            portal_type: portal,
+            parent_id: parentItem.id,
+            title: child.title,
+            route_path: child.route_path ?? null,
+            icon: child.icon,
+            permission_code: child.permission_code ?? null,
+            sort_order: child.sort_order,
+            status: 1,
+            created_by: actorId ?? null,
+            updated_by: actorId ?? null,
+          });
+        }
+      } else {
+        leafParentsToCreate.push({
           tenant_id: tenantId,
           portal_type: portal,
           parent_id: null,
@@ -175,29 +217,16 @@ export async function provisionTenantDefaults(
           status: 1,
           created_by: actorId ?? null,
           updated_by: actorId ?? null,
-        },
-      });
-
-      if (node.children?.length) {
-        for (const child of node.children) {
-          await db.sidebarMenuItem.create({
-            data: {
-              tenant_id: tenantId,
-              portal_type: portal,
-              parent_id: parentItem.id,
-              title: child.title,
-              route_path: child.route_path ?? null,
-              icon: child.icon,
-              permission_code: child.permission_code ?? null,
-              sort_order: child.sort_order,
-              status: 1,
-              created_by: actorId ?? null,
-              updated_by: actorId ?? null,
-            },
-          });
-        }
+        });
       }
     }
+  }
+
+  if (leafParentsToCreate.length > 0) {
+    await db.sidebarMenuItem.createMany({ data: leafParentsToCreate });
+  }
+  if (childNodesToCreate.length > 0) {
+    await db.sidebarMenuItem.createMany({ data: childNodesToCreate });
   }
 
   return createdRoles;

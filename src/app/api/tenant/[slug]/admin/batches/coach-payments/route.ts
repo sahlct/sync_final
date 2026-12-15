@@ -52,6 +52,7 @@ export async function GET(
               id: true,
               coach_name: true,
               email: true,
+              coach_photo: true,
               salary_mode: true,
               salary_amount: true,
             },

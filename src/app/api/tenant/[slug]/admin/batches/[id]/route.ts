@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
@@ -6,6 +7,10 @@ import {
   parseRequestWithFile,
   uploadPendingFileToCloudinary,
 } from "@/lib/request-upload";
+import {
+  normalizeCountryPaymentConfig,
+  resolveBatchAgeFields,
+} from "@/lib/batch-helpers";
 
 const updateBatchSchema = z.object({
   batch_name: z.string().min(2).optional(),
@@ -13,6 +18,10 @@ const updateBatchSchema = z.object({
   batch_type: z.enum(["GROUP", "SINGLE"]).optional(),
   skill_level: z.string().optional().nullable(),
   age_group: z.string().optional().nullable(),
+  age_group_type: z.enum(["SINGLE", "RANGE", "BELOW", "ABOVE"]).optional(),
+  single_age: z.coerce.number().int().min(0).max(100).optional().nullable(),
+  age_start: z.coerce.number().int().min(0).max(100).optional().nullable(),
+  age_end: z.coerce.number().int().min(0).max(100).optional().nullable(),
   visibility: z.enum(["PUBLIC", "PRIVATE"]).optional(),
   strength: z.coerce.number().int().min(1).optional(),
   description: z.string().optional().nullable(),
@@ -25,6 +34,7 @@ const updateBatchSchema = z.object({
   pattern_times: z.array(z.any()).optional(),
   coach_ids: z.array(z.string()).optional(),
   venue_id: z.string().optional().nullable(),
+  venue_ids: z.array(z.string()).optional(),
   overall_price: z.coerce.number().min(0).optional(),
   offer_price: z.coerce.number().min(0).optional().nullable(),
   fee_plans: z.any().optional(),
@@ -49,6 +59,10 @@ export async function GET(
       include: {
         course: { include: { syllabi: { orderBy: { order_index: "asc" } } } },
         venue: true,
+        batch_venues: {
+          where: { status: 1 },
+          include: { venue: true },
+        },
         batch_coaches: {
           include: { coach: true },
         },
@@ -120,6 +134,62 @@ export async function PUT(
         ? Math.max(1, d.strength)
         : existing.strength;
 
+    const hasAgeUpdate =
+      d.age_group_type !== undefined ||
+      d.single_age !== undefined ||
+      d.age_start !== undefined ||
+      d.age_end !== undefined;
+    const ageResolved = hasAgeUpdate
+      ? resolveBatchAgeFields({
+          age_group_type: d.age_group_type ?? existing.age_group_type,
+          single_age: d.single_age,
+          age_start: d.age_start ?? existing.age_start,
+          age_end: d.age_end ?? existing.age_end,
+          age_group: d.age_group ?? existing.age_group,
+        })
+      : null;
+    if (ageResolved && !ageResolved.ok) {
+      return fail(ageResolved.error, 422);
+    }
+
+    const resolvedPatterns =
+      d.class_pattern !== undefined
+        ? d.class_pattern.length
+          ? d.class_pattern
+          : Array.isArray(d.pattern_times)
+            ? Array.from(
+                new Set(
+                  d.pattern_times
+                    .map((pt) =>
+                      typeof pt === "object" && pt && "pattern" in pt
+                        ? String((pt as { pattern: unknown }).pattern)
+                        : ""
+                    )
+                    .filter(Boolean)
+                )
+              )
+            : []
+        : undefined;
+
+    const resolvedVenueIds =
+      d.venue_ids !== undefined
+        ? Array.from(new Set(d.venue_ids.filter(Boolean)))
+        : d.venue_id !== undefined
+          ? d.venue_id
+            ? [d.venue_id]
+            : []
+          : undefined;
+
+    const normalizedPayments =
+      d.allowed_payment_methods !== undefined || d.payment_gateways !== undefined
+        ? normalizeCountryPaymentConfig(
+            ctx.tenant!.country,
+            ctx.tenant!.currency,
+            d.allowed_payment_methods ?? existing.allowed_payment_methods,
+            d.payment_gateways ?? existing.payment_gateways
+          )
+        : null;
+
     const updated = await prisma.$transaction(async (tx) => {
       const batch = await tx.batch.update({
         where: { id },
@@ -128,7 +198,16 @@ export async function PUT(
           ...(d.course_id ? { course_id: d.course_id } : {}),
           ...(d.batch_type ? { batch_type: d.batch_type } : {}),
           ...(d.skill_level !== undefined ? { skill_level: d.skill_level } : {}),
-          ...(d.age_group !== undefined ? { age_group: d.age_group } : {}),
+          ...(ageResolved
+            ? {
+                age_group: ageResolved.age_group,
+                age_group_type: ageResolved.age_group_type,
+                age_start: ageResolved.age_start,
+                age_end: ageResolved.age_end,
+              }
+            : d.age_group !== undefined
+              ? { age_group: d.age_group }
+              : {}),
           ...(d.visibility ? { visibility: d.visibility } : {}),
           strength: resolvedStrength,
           ...(d.description !== undefined ? { description: d.description } : {}),
@@ -145,22 +224,44 @@ export async function PUT(
             : {}),
           ...(d.class_count !== undefined ? { class_count: d.class_count } : {}),
           ...(d.duration !== undefined ? { duration: d.duration } : {}),
-          ...(d.class_pattern !== undefined ? { class_pattern: d.class_pattern } : {}),
+          ...(resolvedPatterns !== undefined ? { class_pattern: resolvedPatterns } : {}),
           ...(d.pattern_times !== undefined ? { pattern_times: d.pattern_times } : {}),
-          ...(d.venue_id !== undefined ? { venue_id: d.venue_id || null } : {}),
+          ...(resolvedVenueIds !== undefined
+            ? { venue_id: resolvedVenueIds[0] ?? null }
+            : {}),
           ...(d.overall_price !== undefined ? { overall_price: d.overall_price } : {}),
           ...(d.offer_price !== undefined ? { offer_price: d.offer_price } : {}),
           ...(d.fee_plans !== undefined ? { fee_plans: d.fee_plans } : {}),
-          ...(d.allowed_payment_methods !== undefined
-            ? { allowed_payment_methods: d.allowed_payment_methods }
-            : {}),
-          ...(d.payment_gateways !== undefined
-            ? { payment_gateways: d.payment_gateways }
+          ...(normalizedPayments
+            ? {
+                allowed_payment_methods: normalizedPayments.allowed_payment_methods,
+                payment_gateways:
+                  normalizedPayments.payment_gateways as unknown as Prisma.InputJsonValue,
+              }
             : {}),
           ...(d.status !== undefined ? { status: d.status } : {}),
           updated_by: ctx.user.id,
         },
       });
+
+      if (resolvedVenueIds !== undefined) {
+        await tx.batchVenue.deleteMany({
+          where: { batch_id: id, tenant_id: ctx.tenant!.id },
+        });
+        if (resolvedVenueIds.length > 0) {
+          await tx.batchVenue.createMany({
+            data: resolvedVenueIds.map((vid, idx) => ({
+              tenant_id: ctx.tenant!.id,
+              batch_id: id,
+              venue_id: vid,
+              is_primary: idx === 0,
+              status: 1,
+              created_by: ctx.user.id,
+              updated_by: ctx.user.id,
+            })),
+          });
+        }
+      }
 
       if (d.coach_ids !== undefined) {
         await tx.batchCoach.deleteMany({

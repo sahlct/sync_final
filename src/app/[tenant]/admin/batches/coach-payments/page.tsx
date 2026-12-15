@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppSelect } from "@/components/ui/select";
@@ -26,6 +27,7 @@ interface CoachPaymentRow {
     id: string;
     coach_name: string;
     email: string;
+    coach_photo: string | null;
     salary_mode: string;
   };
   batch: { id: string; batch_name: string } | null;
@@ -102,9 +104,26 @@ export default function CoachPaymentsPage() {
       key: "coach",
       header: "Coach",
       render: (r) => (
-        <div>
-          <p className="font-semibold">{r.coach.coach_name}</p>
-          <p className="text-xs text-muted-foreground">{r.coach.salary_mode}</p>
+        <div className="flex items-center gap-2.5">
+          {r.coach.coach_photo ? (
+            <CloudImage
+              src={r.coach.coach_photo}
+              alt={r.coach.coach_name}
+              width={64}
+              height={64}
+              className="h-8 w-8 shrink-0 rounded-xl object-cover"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-[10px] font-bold text-emerald-600">
+              {r.coach.coach_name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <p className="font-semibold">{r.coach.coach_name}</p>
+            <p className="text-xs text-muted-foreground">
+              {r.coach.email} • {r.coach.salary_mode}
+            </p>
+          </div>
         </div>
       ),
     },

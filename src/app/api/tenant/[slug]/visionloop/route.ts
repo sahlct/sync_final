@@ -11,6 +11,7 @@ import { handleApiError, requireAuth } from "@/lib/rbac";
 import {
   createUniqueShortMeetCode,
   isMeetingLinkInactive,
+  summarizeVisionLoopHistory,
 } from "@/lib/visionloop";
 
 const meetingSchema = z.object({
@@ -48,6 +49,8 @@ export async function GET(
     const { page, limit, skip, search } = parseTableQuery(searchParams);
     const batchId = searchParams.get("batch_id") ?? "";
     const statusFilter = searchParams.get("meeting_status") ?? "";
+    const scope = searchParams.get("scope") ?? "all";
+    const now = new Date();
 
     let portalFilter: Record<string, unknown> = {};
     if (ctx.activePortal === "COACH" && ctx.profileIds.coachId) {
@@ -105,6 +108,23 @@ export async function GET(
         }
       : undefined;
 
+    const scopeFilter =
+      scope === "active"
+        ? {
+            meeting_status: { in: ["SCHEDULED", "LIVE"] },
+            is_link_expired: false,
+            OR: [{ link_expires_at: null }, { link_expires_at: { gt: now } }],
+          }
+        : scope === "history"
+          ? {
+              OR: [
+                { meeting_status: { in: ["ENDED", "CANCELLED"] } },
+                { is_link_expired: true },
+                { link_expires_at: { lte: now } },
+              ],
+            }
+          : undefined;
+
     const where = {
       tenant_id: ctx.tenant!.id,
       status: 1,
@@ -112,6 +132,7 @@ export async function GET(
         portalFilter,
         ...(batchId ? [{ batch_id: batchId }] : []),
         ...(statusFilter ? [{ meeting_status: statusFilter }] : []),
+        ...(scopeFilter ? [scopeFilter] : []),
         ...(searchClause ? [searchClause] : []),
       ],
     };
@@ -133,17 +154,52 @@ export async function GET(
           },
           host_user: { select: { id: true, full_name: true, email: true } },
           join_requests: {
-            where: { request_status: "PENDING", status: 1 },
-            select: { id: true },
+            where: { status: 1 },
+            select: { id: true, request_status: true },
+          },
+          participant_logs: {
+            select: {
+              peer_key: true,
+              user_id: true,
+              email: true,
+              phone: true,
+              display_name: true,
+              role_label: true,
+              participant_type: true,
+              joined_at: true,
+              last_active_at: true,
+              left_at: true,
+            },
           },
         },
       }),
     ]);
 
-    const enriched = items.map((m) => ({
-      ...m,
-      effective_link_expired: isMeetingLinkInactive(m).inactive,
-    }));
+    const enriched = items.map((m) => {
+      const summary = summarizeVisionLoopHistory(
+        m,
+        m.participant_logs,
+        m.join_requests
+      );
+      const pendingJoinRequests = m.join_requests.filter(
+        (jr) => jr.request_status === "PENDING"
+      );
+      const { participant_logs: _logs, ...meetingFields } = m;
+      void _logs;
+      return {
+        ...meetingFields,
+        join_requests: pendingJoinRequests,
+        effective_link_expired: isMeetingLinkInactive(m).inactive,
+        duration_seconds: summary.duration_seconds,
+        joined_users_count: summary.joined_users_count,
+        internal_users_count: summary.internal_users_count,
+        outside_users_count: summary.outside_users_count,
+        requested_count: summary.requested_count,
+        accepted_count: summary.accepted_count,
+        started_at: summary.started_at,
+        ended_at: summary.ended_at,
+      };
+    });
 
     return ok(
       enriched,

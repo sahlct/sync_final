@@ -2,7 +2,9 @@ import { addDays, format, getDay } from "date-fns";
 
 export interface PatternTimeSlot {
   pattern: string;
-  day: string;
+  day?: string;
+  week?: string;
+  date?: string;
   start_time: string;
   end_time: string;
   duration: number;
@@ -63,26 +65,40 @@ export function generateScheduleSessionsFromPatterns(params: {
     const weekdayNum = getDay(cursor);
     const weekdayName = format(cursor, "EEEE").toLowerCase();
     const dayOfMonth = cursor.getDate();
+    const weekOfMonth = Math.min(4, Math.ceil(dayOfMonth / 7));
+    const cursorDateStr = format(cursor, "yyyy-MM-dd");
 
     for (const pt of patternTimes) {
       if (slots.length >= limit) break;
       const pattern = (pt.pattern || "").toLowerCase();
       const targetDay = (pt.day || "").toLowerCase().trim();
+      const targetWeek = Number(pt.week || 0);
+      const targetDate = (pt.date || "").trim();
 
       let matches = false;
-      if (pattern === "daily" || classPatterns.includes("daily")) {
+      if (pattern === "daily" || (!pattern && classPatterns.includes("daily"))) {
         matches = !targetDay || targetDay === "everyday" || targetDay === weekdayName;
-      }
-      if (pattern === "weekly" || pattern === "custom") {
+      } else if (pattern === "weekly") {
         if (targetDay in WEEKDAY_INDEX && WEEKDAY_INDEX[targetDay] === weekdayNum) {
           matches = true;
-        } else if (Number(targetDay) === dayOfMonth) {
-          matches = true;
         }
-      }
-      if (pattern === "monthly") {
-        const numericDay = Number(targetDay) || startDate.getDate();
-        if (dayOfMonth === numericDay) {
+      } else if (pattern === "monthly") {
+        if (targetWeek >= 1 && targetWeek <= 4 && targetDay in WEEKDAY_INDEX) {
+          matches =
+            weekOfMonth === targetWeek &&
+            WEEKDAY_INDEX[targetDay] === weekdayNum;
+        } else {
+          const numericDay = Number(targetDay) || startDate.getDate();
+          if (dayOfMonth === numericDay) {
+            matches = true;
+          }
+        }
+      } else if (pattern === "custom") {
+        if (targetDate) {
+          matches = cursorDateStr === targetDate;
+        } else if (targetDay in WEEKDAY_INDEX && WEEKDAY_INDEX[targetDay] === weekdayNum) {
+          matches = true;
+        } else if (Number(targetDay) === dayOfMonth) {
           matches = true;
         }
       }

@@ -22,6 +22,7 @@ import { CloudImage } from "@/components/ui/CloudImage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LocationSelector } from "@/components/ui/LocationSelector";
 import { AppSelect } from "@/components/ui/select";
 import { COMMON_CURRENCIES, COMMON_TIMEZONES, formatTenantDateOnly } from "@/lib/timezone";
 
@@ -453,27 +454,20 @@ export default function CompaniesManagementPage() {
                   onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>City</Label>
-                <Input
-                  value={form.city}
-                  onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>State</Label>
-                <Input
-                  value={form.state}
-                  onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Country</Label>
-                <Input
-                  value={form.country}
-                  onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))}
-                />
-              </div>
+              <LocationSelector
+                className="sm:col-span-2 lg:col-span-3"
+                country={form.country}
+                state={form.state}
+                city={form.city}
+                onChange={(loc) =>
+                  setForm((f) => ({
+                    ...f,
+                    country: loc.country,
+                    state: loc.state,
+                    city: loc.city,
+                  }))
+                }
+              />
               <div className="space-y-1.5">
                 <Label>Plan</Label>
                 <AppSelect

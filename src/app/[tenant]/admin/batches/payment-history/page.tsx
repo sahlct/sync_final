@@ -9,11 +9,13 @@ import { apiRequest, buildQueryString } from "@/lib/api-client";
 import { useAuth } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { formatMoney } from "@/lib/timezone";
 
 interface CoachHistoryRow {
   id: string;
   coach_name: string;
+  coach_photo: string | null;
   email: string;
   contact_no: string;
   salary_mode: string;
@@ -47,11 +49,26 @@ export default function CoachPaymentHistoryPage() {
       key: "coach",
       header: "Coach",
       render: (r) => (
-        <div>
-          <p className="font-semibold">{r.coach_name}</p>
-          <p className="text-xs text-muted-foreground">
-            {r.email} • {r.salary_mode}
-          </p>
+        <div className="flex items-center gap-2.5">
+          {r.coach_photo ? (
+            <CloudImage
+              src={r.coach_photo}
+              alt={r.coach_name}
+              width={64}
+              height={64}
+              className="h-8 w-8 shrink-0 rounded-xl object-cover"
+            />
+          ) : (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-[10px] font-bold text-emerald-600">
+              {r.coach_name.slice(0, 2).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <p className="font-semibold">{r.coach_name}</p>
+            <p className="text-xs text-muted-foreground">
+              {r.email} • {r.salary_mode}
+            </p>
+          </div>
         </div>
       ),
     },

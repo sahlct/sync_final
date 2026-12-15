@@ -7,6 +7,7 @@ import { apiRequest } from "@/lib/api-client";
 import { useAuth } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { CloudImage } from "@/components/ui/CloudImage";
 import { formatMoney, formatTenantDateOnly } from "@/lib/timezone";
 
 interface BatchDetailData {
@@ -23,7 +24,18 @@ interface BatchDetailData {
   allowed_payment_methods: string[];
   course: { course_name: string; category: string };
   venue: { venue_name: string; venue_type: string } | null;
-  batch_coaches: Array<{ coach: { id: string; coach_name: string; email: string } }>;
+  batch_venues?: Array<{
+    venue_id: string;
+    venue: { venue_name: string; venue_type: string; city?: string | null };
+  }>;
+  batch_coaches: Array<{
+    coach: {
+      id: string;
+      coach_name: string;
+      email: string;
+      coach_photo: string | null;
+    };
+  }>;
   enrollments: Array<{
     id: string;
     net_amount: string;
@@ -84,7 +96,13 @@ export default function BatchDetailPage() {
         <div className="rounded-2xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Facility / Venue</p>
           <p className="mt-1 text-sm font-bold">
-            {batch.venue ? `${batch.venue.venue_name} (${batch.venue.venue_type})` : "Not assigned"}
+            {batch.batch_venues?.length
+              ? batch.batch_venues
+                  .map((bv) => `${bv.venue.venue_name} (${bv.venue.venue_type})`)
+                  .join(", ")
+              : batch.venue
+                ? `${batch.venue.venue_name} (${batch.venue.venue_type})`
+                : "Not assigned"}
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-card p-4">
@@ -98,9 +116,37 @@ export default function BatchDetailPage() {
         </div>
         <div className="rounded-2xl border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">Connected Coaches</p>
-          <p className="mt-1 text-sm font-bold">
-            {batch.batch_coaches.map((c) => c.coach.coach_name).join(", ") || "None"}
-          </p>
+          <div className="mt-2 space-y-2">
+            {batch.batch_coaches.length > 0 ? (
+              batch.batch_coaches.map((c) => (
+                <div key={c.coach.id} className="flex items-center gap-2.5 text-xs">
+                  {c.coach.coach_photo ? (
+                    <CloudImage
+                      src={c.coach.coach_photo}
+                      alt={c.coach.coach_name}
+                      width={64}
+                      height={64}
+                      className="h-7 w-7 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/12 text-[10px] font-bold text-emerald-600">
+                      {c.coach.coach_name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-foreground">
+                      {c.coach.coach_name}
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {c.coach.email}
+                    </p>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm font-bold">None</p>
+            )}
+          </div>
         </div>
       </div>
 

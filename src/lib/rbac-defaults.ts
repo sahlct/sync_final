@@ -327,10 +327,25 @@ export const DEFAULT_SIDEBAR_CONFIG: Record<PortalType, SidebarSeedNode[]> = {
     },
     {
       title: "VisionLoop",
-      route_path: "/admin/visionloop",
       icon: "Video",
       permission_code: "admin.visionloop.view",
       sort_order: 11,
+      children: [
+        {
+          title: "Meetings",
+          route_path: "/admin/visionloop",
+          icon: "Video",
+          permission_code: "admin.visionloop.view",
+          sort_order: 1,
+        },
+        {
+          title: "Meeting History",
+          route_path: "/admin/visionloop/history",
+          icon: "History",
+          permission_code: "admin.visionloop.view",
+          sort_order: 2,
+        },
+      ],
     },
     {
       title: "Chat",
@@ -406,10 +421,25 @@ export const DEFAULT_SIDEBAR_CONFIG: Record<PortalType, SidebarSeedNode[]> = {
     },
     {
       title: "VisionLoop",
-      route_path: "/coach/visionloop",
       icon: "Video",
       permission_code: "coach.visionloop.view",
       sort_order: 7,
+      children: [
+        {
+          title: "Meetings",
+          route_path: "/coach/visionloop",
+          icon: "Video",
+          permission_code: "coach.visionloop.view",
+          sort_order: 1,
+        },
+        {
+          title: "Meeting History",
+          route_path: "/coach/visionloop/history",
+          icon: "History",
+          permission_code: "coach.visionloop.view",
+          sort_order: 2,
+        },
+      ],
     },
     {
       title: "Chat",
@@ -478,10 +508,25 @@ export const DEFAULT_SIDEBAR_CONFIG: Record<PortalType, SidebarSeedNode[]> = {
     },
     {
       title: "VisionLoop",
-      route_path: "/student/visionloop",
       icon: "Video",
       permission_code: "student.visionloop.view",
       sort_order: 7,
+      children: [
+        {
+          title: "Meetings",
+          route_path: "/student/visionloop",
+          icon: "Video",
+          permission_code: "student.visionloop.view",
+          sort_order: 1,
+        },
+        {
+          title: "Meeting History",
+          route_path: "/student/visionloop/history",
+          icon: "History",
+          permission_code: "student.visionloop.view",
+          sort_order: 2,
+        },
+      ],
     },
     {
       title: "Chat",
@@ -543,10 +588,25 @@ export const DEFAULT_SIDEBAR_CONFIG: Record<PortalType, SidebarSeedNode[]> = {
     },
     {
       title: "VisionLoop",
-      route_path: "/parent/visionloop",
       icon: "Video",
       permission_code: "parent.visionloop.view",
       sort_order: 6,
+      children: [
+        {
+          title: "Meetings",
+          route_path: "/parent/visionloop",
+          icon: "Video",
+          permission_code: "parent.visionloop.view",
+          sort_order: 1,
+        },
+        {
+          title: "Meeting History",
+          route_path: "/parent/visionloop/history",
+          icon: "History",
+          permission_code: "parent.visionloop.view",
+          sort_order: 2,
+        },
+      ],
     },
     {
       title: "Chat",
