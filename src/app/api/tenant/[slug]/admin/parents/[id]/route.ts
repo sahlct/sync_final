@@ -7,6 +7,7 @@ import {
   parseRequestWithFile,
   uploadPendingFileToCloudinary,
 } from "@/lib/request-upload";
+import { syncPortalRoleForUserTx } from "@/lib/tenant-user-helper";
 
 const updateParentSchema = z.object({
   name: z.string().min(2).optional(),
@@ -19,6 +20,7 @@ const updateParentSchema = z.object({
   address: z.string().optional().nullable(),
   children_ids: z.array(z.string()).optional(),
   relationship: z.string().optional(),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).optional(),
 });
 
@@ -131,6 +133,17 @@ export async function PUT(
           updated_by: ctx.user.id,
         },
       });
+
+      if (d.role_id) {
+        await syncPortalRoleForUserTx({
+          tx,
+          tenantId: ctx.tenant!.id,
+          userId: existing.user_id,
+          portalType: "PARENT",
+          roleId: d.role_id,
+          actorId: ctx.user.id,
+        });
+      }
 
       const parent = await tx.parent.update({
         where: { id },

@@ -24,6 +24,7 @@ const parentSchema = z.object({
   address: z.string().optional().nullable(),
   children_ids: z.array(z.string()).default([]),
   relationship: z.string().default("Parent"),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).default(1),
 });
 
@@ -68,6 +69,16 @@ export async function GET(
             include: {
               student: {
                 select: { id: true, std_name: true, email: true, std_photo: true },
+              },
+            },
+          },
+          user: {
+            select: {
+              user_roles: {
+                where: { status: 1, role: { portal_type: "PARENT", status: 1 } },
+                include: {
+                  role: { select: { id: true, name: true, slug: true } },
+                },
               },
             },
           },
@@ -125,6 +136,7 @@ export async function POST(
         avatar: resolvedPhoto,
         password: d.password,
         portalType: "PARENT",
+        roleId: d.role_id || undefined,
         actorId: ctx.user.id,
       });
 

@@ -27,6 +27,7 @@ const studentSchema = z.object({
   country: z.string().optional().nullable(),
   emergency_contact: z.string().optional().nullable(),
   medical_notes: z.string().optional().nullable(),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).default(1),
 });
 
@@ -42,7 +43,8 @@ export async function GET(
       requiredPermission: ["admin.students.view", "coach.batches.view"],
     });
     const { searchParams } = new URL(req.url);
-    const { page, limit, skip, search, status } = parseTableQuery(searchParams);
+    const { page, limit, skip, search, status, sortBy, sortDir } =
+      parseTableQuery(searchParams);
     const batchId = searchParams.get("batch_id") ?? "";
     const courseId = searchParams.get("course_id") ?? "";
 
@@ -67,13 +69,18 @@ export async function GET(
         : {}),
     };
 
+    const orderBy =
+      sortBy === "std_name"
+        ? { std_name: sortDir }
+        : { created_at: sortDir };
+
     const [total, items] = await Promise.all([
       prisma.student.count({ where }),
       prisma.student.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { created_at: "desc" },
+        orderBy,
         include: {
           enrollments: {
             where: { status: 1 },
@@ -88,6 +95,16 @@ export async function GET(
             },
           },
           _count: { select: { parent_links: true } },
+          user: {
+            select: {
+              user_roles: {
+                where: { status: 1, role: { portal_type: "STUDENT", status: 1 } },
+                include: {
+                  role: { select: { id: true, name: true, slug: true } },
+                },
+              },
+            },
+          },
         },
       }),
     ]);
@@ -142,6 +159,7 @@ export async function POST(
         avatar: resolvedPhoto,
         password: d.password,
         portalType: "STUDENT",
+        roleId: d.role_id || undefined,
         actorId: ctx.user.id,
       });
 

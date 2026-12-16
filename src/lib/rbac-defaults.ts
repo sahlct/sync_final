@@ -363,10 +363,25 @@ export const DEFAULT_SIDEBAR_CONFIG: Record<PortalType, SidebarSeedNode[]> = {
     },
     {
       title: "Roles & Permissions",
-      route_path: "/admin/roles",
       icon: "ShieldCheck",
       permission_code: "admin.roles.view",
       sort_order: 14,
+      children: [
+        {
+          title: "Roles & Permissions",
+          route_path: "/admin/roles",
+          icon: "ShieldCheck",
+          permission_code: "admin.roles.view",
+          sort_order: 1,
+        },
+        {
+          title: "Create Users",
+          route_path: "/admin/roles/users",
+          icon: "Users",
+          permission_code: "admin.roles.view",
+          sort_order: 2,
+        },
+      ],
     },
     {
       title: "Profile",

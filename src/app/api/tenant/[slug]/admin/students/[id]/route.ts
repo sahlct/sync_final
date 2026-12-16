@@ -7,6 +7,7 @@ import {
   parseRequestWithFile,
   uploadPendingFileToCloudinary,
 } from "@/lib/request-upload";
+import { syncPortalRoleForUserTx } from "@/lib/tenant-user-helper";
 
 const updateStudentSchema = z.object({
   std_name: z.string().min(2).optional(),
@@ -22,6 +23,7 @@ const updateStudentSchema = z.object({
   country: z.string().optional().nullable(),
   emergency_contact: z.string().optional().nullable(),
   medical_notes: z.string().optional().nullable(),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).optional(),
 });
 
@@ -143,6 +145,17 @@ export async function PUT(
           updated_by: ctx.user.id,
         },
       });
+
+      if (d.role_id) {
+        await syncPortalRoleForUserTx({
+          tx,
+          tenantId: ctx.tenant!.id,
+          userId: existing.user_id,
+          portalType: "STUDENT",
+          roleId: d.role_id,
+          actorId: ctx.user.id,
+        });
+      }
 
       return tx.student.update({
         where: { id },

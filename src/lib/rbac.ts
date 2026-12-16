@@ -226,8 +226,9 @@ export async function getDynamicSidebarForContext(
     orderBy: [{ sort_order: "asc" }, { created_at: "asc" }],
   });
 
-  // Auto-upgrade legacy flat "VisionLoop" sidebar node for existing tenants into Meetings + Meeting History
+  // Auto-upgrade legacy flat "VisionLoop" / "Roles & Permissions" sidebar nodes for existing tenants
   if (ctx.tenant && ctx.activePortal !== "SUPERADMIN") {
+    let upgradedSidebar = false;
     const flatVisionLoop = items.find(
       (i) =>
         !i.parent_id &&
@@ -271,7 +272,57 @@ export async function getDynamicSidebarForContext(
           ],
         });
       });
+      upgradedSidebar = true;
+    }
 
+    if (ctx.activePortal === "ADMIN") {
+      const flatRolesNode = items.find(
+        (i) =>
+          !i.parent_id &&
+          i.title === "Roles & Permissions" &&
+          Boolean(i.route_path) &&
+          !items.some((c) => c.parent_id === i.id)
+      );
+      if (flatRolesNode) {
+        const rolesPermCode =
+          flatRolesNode.permission_code ?? "admin.roles.view";
+        await prisma.$transaction(async (tx) => {
+          await tx.sidebarMenuItem.update({
+            where: { id: flatRolesNode.id },
+            data: { route_path: null },
+          });
+          await tx.sidebarMenuItem.createMany({
+            data: [
+              {
+                tenant_id: ctx.tenant!.id,
+                portal_type: "ADMIN",
+                parent_id: flatRolesNode.id,
+                title: "Roles & Permissions",
+                route_path: "/admin/roles",
+                icon: "ShieldCheck",
+                permission_code: rolesPermCode,
+                sort_order: 1,
+                status: 1,
+              },
+              {
+                tenant_id: ctx.tenant!.id,
+                portal_type: "ADMIN",
+                parent_id: flatRolesNode.id,
+                title: "Create Users",
+                route_path: "/admin/roles/users",
+                icon: "Users",
+                permission_code: rolesPermCode,
+                sort_order: 2,
+                status: 1,
+              },
+            ],
+          });
+        });
+        upgradedSidebar = true;
+      }
+    }
+
+    if (upgradedSidebar) {
       items = await prisma.sidebarMenuItem.findMany({
         where: {
           tenant_id: ctx.tenant.id,

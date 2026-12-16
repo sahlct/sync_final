@@ -34,6 +34,10 @@ import {
   type NormalizedPaymentGatewaysPayload,
   type PaymentMethodKey,
 } from "@/lib/batch-helpers";
+import {
+  calculateEndDateForClassCount,
+  countScheduleOccurrencesInRange,
+} from "@/lib/schedule-generator";
 
 function sanitizeAgeValue(raw: string, fallback: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -172,7 +176,7 @@ const EMPTY_BATCH = {
   batch_image: "",
   start_date: "",
   end_date: "",
-  class_count: 12,
+  class_count: 12 as number | string,
   duration: 60,
   class_pattern: ["weekly"] as string[],
   pattern_times: [
@@ -322,8 +326,13 @@ export default function BatchesPage() {
         form.allowed_payment_methods,
         form.payment_gateways
       );
+      const derivedDuration =
+        normalizedSlots.find((s) => Number(s.duration) >= 5)?.duration ??
+        (Number(form.duration) >= 5 ? Number(form.duration) : 60);
       const payload = {
         ...form,
+        class_count: Math.max(0, Number(form.class_count || 0)),
+        duration: derivedDuration,
         venue_id: form.venue_ids[0] ?? "",
         venue_ids: form.venue_ids,
         class_pattern: derivedPatterns,
@@ -500,6 +509,38 @@ export default function BatchesPage() {
     return list.includes(val) ? list.filter((i) => i !== val) : [...list, val];
   }
 
+  function syncScheduleWithDates(
+    nextStart: string,
+    nextEnd: string,
+    nextPatterns: PatternTimeRow[],
+    currentCount: number | string
+  ): { end_date: string; class_count: number | string } {
+    if (!nextPatterns.length) {
+      return { end_date: nextEnd, class_count: currentCount };
+    }
+    if (nextStart && nextEnd && nextStart <= nextEnd) {
+      return {
+        end_date: nextEnd,
+        class_count: countScheduleOccurrencesInRange({
+          startDate: nextStart,
+          endDate: nextEnd,
+          patternTimes: nextPatterns,
+        }),
+      };
+    }
+    if (nextStart && (!nextEnd || nextStart > nextEnd) && Number(currentCount) >= 1) {
+      const derivedEnd = calculateEndDateForClassCount({
+        startDate: nextStart,
+        targetCount: Number(currentCount),
+        patternTimes: nextPatterns,
+      });
+      if (derivedEnd) {
+        return { end_date: derivedEnd, class_count: currentCount };
+      }
+    }
+    return { end_date: nextEnd, class_count: currentCount };
+  }
+
   function updatePatternSlot(idx: number, patch: Partial<PatternTimeRow>) {
     setForm((f) => {
       const next = [...f.pattern_times];
@@ -533,6 +574,28 @@ export default function BatchesPage() {
         updated.end_time
       );
       next[idx] = updated;
+
+      const affectsOccurrences =
+        patch.pattern !== undefined ||
+        patch.day !== undefined ||
+        patch.week !== undefined ||
+        patch.date !== undefined;
+
+      if (affectsOccurrences) {
+        const synced = syncScheduleWithDates(
+          f.start_date,
+          f.end_date,
+          next,
+          f.class_count
+        );
+        return {
+          ...f,
+          pattern_times: next,
+          end_date: synced.end_date,
+          class_count: synced.class_count,
+        };
+      }
+
       return { ...f, pattern_times: next };
     });
   }
@@ -1036,15 +1099,29 @@ export default function BatchesPage() {
           {/* Section 2: Class Schedule */}
           {activeSection === 2 && (
             <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label>Start Date</Label>
                   <Input
                     type="date"
                     value={form.start_date}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, start_date: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setForm((f) => {
+                        const synced = syncScheduleWithDates(
+                          nextStart,
+                          f.end_date,
+                          f.pattern_times,
+                          f.class_count
+                        );
+                        return {
+                          ...f,
+                          start_date: nextStart,
+                          end_date: synced.end_date,
+                          class_count: synced.class_count,
+                        };
+                      });
+                    }}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1052,9 +1129,22 @@ export default function BatchesPage() {
                   <Input
                     type="date"
                     value={form.end_date}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, end_date: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const nextEnd = e.target.value;
+                      setForm((f) => {
+                        const synced = syncScheduleWithDates(
+                          f.start_date,
+                          nextEnd,
+                          f.pattern_times,
+                          f.class_count
+                        );
+                        return {
+                          ...f,
+                          end_date: synced.end_date,
+                          class_count: synced.class_count,
+                        };
+                      });
+                    }}
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1063,21 +1153,39 @@ export default function BatchesPage() {
                     type="number"
                     min={0}
                     value={form.class_count}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, class_count: Number(e.target.value) }))
-                    }
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setForm((f) => {
+                        if (raw === "") {
+                          return { ...f, class_count: "" };
+                        }
+                        const nextCount = Math.max(0, Math.floor(Number(raw)));
+                        if (!Number.isFinite(nextCount)) return f;
+                        if (
+                          nextCount >= 1 &&
+                          f.start_date &&
+                          f.pattern_times.length > 0
+                        ) {
+                          const computedEnd = calculateEndDateForClassCount({
+                            startDate: f.start_date,
+                            targetCount: nextCount,
+                            patternTimes: f.pattern_times,
+                          });
+                          if (computedEnd) {
+                            return {
+                              ...f,
+                              class_count: nextCount,
+                              end_date: computedEnd,
+                            };
+                          }
+                        }
+                        return { ...f, class_count: nextCount };
+                      });
+                    }}
                   />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Default Duration (mins)</Label>
-                  <Input
-                    type="number"
-                    min={5}
-                    value={form.duration}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, duration: Number(e.target.value) }))
-                    }
-                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Auto-updates with dates &amp; patterns; editing count adjusts End Date.
+                  </p>
                 </div>
               </div>
 
@@ -1089,9 +1197,8 @@ export default function BatchesPage() {
                     size="sm"
                     variant="secondary"
                     onClick={() =>
-                      setForm((f) => ({
-                        ...f,
-                        pattern_times: [
+                      setForm((f) => {
+                        const nextPatterns = [
                           ...f.pattern_times,
                           {
                             pattern: "weekly",
@@ -1102,8 +1209,20 @@ export default function BatchesPage() {
                             end_time: "08:00",
                             duration: 60,
                           },
-                        ],
-                      }))
+                        ];
+                        const synced = syncScheduleWithDates(
+                          f.start_date,
+                          f.end_date,
+                          nextPatterns,
+                          f.class_count
+                        );
+                        return {
+                          ...f,
+                          pattern_times: nextPatterns,
+                          end_date: synced.end_date,
+                          class_count: synced.class_count,
+                        };
+                      })
                     }
                     className="h-7 bg-indigo-500/10 px-2.5 text-indigo-600 hover:bg-indigo-500/20"
                   >
@@ -1253,10 +1372,24 @@ export default function BatchesPage() {
                         variant="ghost"
                         size="icon"
                         onClick={() =>
-                          setForm((f) => ({
-                            ...f,
-                            pattern_times: f.pattern_times.filter((_, i) => i !== idx),
-                          }))
+                          setForm((f) => {
+                            const nextPatterns = f.pattern_times.filter(
+                              (_, i) => i !== idx
+                            );
+                            const synced = syncScheduleWithDates(
+                              f.start_date,
+                              f.end_date,
+                              nextPatterns,
+                              f.class_count
+                            );
+                            return {
+                              ...f,
+                              pattern_times: nextPatterns,
+                              end_date: synced.end_date,
+                              class_count:
+                                nextPatterns.length > 0 ? synced.class_count : 0,
+                            };
+                          })
                         }
                         className="h-8 w-8 shrink-0 text-rose-600 hover:bg-rose-500/10"
                       >
@@ -1444,7 +1577,7 @@ export default function BatchesPage() {
                 </p>
                 <div className="grid gap-3 md:grid-cols-3">
                   {/* Single Plan */}
-                  <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                  <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
                       <Checkbox
                         checked={!!form.fee_plans.single.enabled}
@@ -1460,49 +1593,15 @@ export default function BatchesPage() {
                       />
                       Single Payment Plan
                     </label>
-                    <Input
-                      type="number"
-                      placeholder="Price"
-                      value={form.fee_plans.single.price}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          fee_plans: {
-                            ...f.fee_plans,
-                            single: {
-                              ...f.fee_plans.single,
-                              price: Number(e.target.value),
-                            },
-                          },
-                        }))
-                      }
-                      className="h-8 rounded-lg px-2 text-xs"
-                    />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <AppSelect
-                        value={form.fee_plans.single.discount_type}
-                        onValueChange={(val) =>
-                          setForm((f) => ({
-                            ...f,
-                            fee_plans: {
-                              ...f.fee_plans,
-                              single: {
-                                ...f.fee_plans.single,
-                                discount_type: val as "PERCENTAGE" | "FIXED",
-                              },
-                            },
-                          }))
-                        }
-                        options={[
-                          { value: "FIXED", label: "Fixed Off" },
-                          { value: "PERCENTAGE", label: "% Off" },
-                        ]}
-                        className="h-8 text-xs"
-                      />
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Plan Price ({currency})
+                      </Label>
                       <Input
                         type="number"
-                        placeholder="Offer"
-                        value={form.fee_plans.single.discount_value}
+                        min={0}
+                        placeholder="0"
+                        value={form.fee_plans.single.price}
                         onChange={(e) =>
                           setForm((f) => ({
                             ...f,
@@ -1510,7 +1609,7 @@ export default function BatchesPage() {
                               ...f.fee_plans,
                               single: {
                                 ...f.fee_plans.single,
-                                discount_value: Number(e.target.value),
+                                price: Number(e.target.value),
                               },
                             },
                           }))
@@ -1518,10 +1617,61 @@ export default function BatchesPage() {
                         className="h-8 rounded-lg px-2 text-xs"
                       />
                     </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Discount Type
+                        </Label>
+                        <AppSelect
+                          value={form.fee_plans.single.discount_type}
+                          onValueChange={(val) =>
+                            setForm((f) => ({
+                              ...f,
+                              fee_plans: {
+                                ...f.fee_plans,
+                                single: {
+                                  ...f.fee_plans.single,
+                                  discount_type: val as "PERCENTAGE" | "FIXED",
+                                },
+                              },
+                            }))
+                          }
+                          options={[
+                            { value: "FIXED", label: "Fixed Off" },
+                            { value: "PERCENTAGE", label: "% Off" },
+                          ]}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[11px] font-medium text-muted-foreground">
+                          Discount Value
+                        </Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          placeholder="0"
+                          value={form.fee_plans.single.discount_value}
+                          onChange={(e) =>
+                            setForm((f) => ({
+                              ...f,
+                              fee_plans: {
+                                ...f.fee_plans,
+                                single: {
+                                  ...f.fee_plans.single,
+                                  discount_value: Number(e.target.value),
+                                },
+                              },
+                            }))
+                          }
+                          className="h-8 rounded-lg px-2 text-xs"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   {/* Installment Plan */}
-                  <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                  <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
                       <Checkbox
                         checked={!!form.fee_plans.installment.enabled}
@@ -1540,46 +1690,58 @@ export default function BatchesPage() {
                       />
                       Installment Plan
                     </label>
-                    <Input
-                      type="number"
-                      placeholder="Per installment"
-                      value={form.fee_plans.installment.price}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          fee_plans: {
-                            ...f.fee_plans,
-                            installment: {
-                              ...f.fee_plans.installment,
-                              price: Number(e.target.value),
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Per Installment Price ({currency})
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        placeholder="0"
+                        value={form.fee_plans.installment.price}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            fee_plans: {
+                              ...f.fee_plans,
+                              installment: {
+                                ...f.fee_plans.installment,
+                                price: Number(e.target.value),
+                              },
                             },
-                          },
-                        }))
-                      }
-                      className="h-8 rounded-lg px-2 text-xs"
-                    />
-                    <Input
-                      type="number"
-                      placeholder="Installment count"
-                      value={form.fee_plans.installment.count}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          fee_plans: {
-                            ...f.fee_plans,
-                            installment: {
-                              ...f.fee_plans.installment,
-                              count: Number(e.target.value),
+                          }))
+                        }
+                        className="h-8 rounded-lg px-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Installment Count
+                      </Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        placeholder="3"
+                        value={form.fee_plans.installment.count}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            fee_plans: {
+                              ...f.fee_plans,
+                              installment: {
+                                ...f.fee_plans.installment,
+                                count: Number(e.target.value),
+                              },
                             },
-                          },
-                        }))
-                      }
-                      className="h-8 rounded-lg px-2 text-xs"
-                    />
+                          }))
+                        }
+                        className="h-8 rounded-lg px-2 text-xs"
+                      />
+                    </div>
                   </div>
 
                   {/* Subscription Plan */}
-                  <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                  <div className="space-y-2.5 rounded-xl border border-border bg-card p-3">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold">
                       <Checkbox
                         checked={!!form.fee_plans.subscription.enabled}
@@ -1598,45 +1760,56 @@ export default function BatchesPage() {
                       />
                       Subscription Plan
                     </label>
-                    <Input
-                      type="number"
-                      placeholder="Recurring price"
-                      value={form.fee_plans.subscription.price}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          fee_plans: {
-                            ...f.fee_plans,
-                            subscription: {
-                              ...f.fee_plans.subscription,
-                              price: Number(e.target.value),
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Recurring Price ({currency})
+                      </Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        placeholder="0"
+                        value={form.fee_plans.subscription.price}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            fee_plans: {
+                              ...f.fee_plans,
+                              subscription: {
+                                ...f.fee_plans.subscription,
+                                price: Number(e.target.value),
+                              },
                             },
-                          },
-                        }))
-                      }
-                      className="h-8 rounded-lg px-2 text-xs"
-                    />
-                    <AppSelect
-                      value={form.fee_plans.subscription.interval}
-                      onValueChange={(val) =>
-                        setForm((f) => ({
-                          ...f,
-                          fee_plans: {
-                            ...f.fee_plans,
-                            subscription: {
-                              ...f.fee_plans.subscription,
-                              interval: val,
+                          }))
+                        }
+                        className="h-8 rounded-lg px-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[11px] font-medium text-muted-foreground">
+                        Billing Interval
+                      </Label>
+                      <AppSelect
+                        value={form.fee_plans.subscription.interval}
+                        onValueChange={(val) =>
+                          setForm((f) => ({
+                            ...f,
+                            fee_plans: {
+                              ...f.fee_plans,
+                              subscription: {
+                                ...f.fee_plans.subscription,
+                                interval: val,
+                              },
                             },
-                          },
-                        }))
-                      }
-                      options={[
-                        { value: "WEEKLY", label: "WEEKLY" },
-                        { value: "MONTHLY", label: "MONTHLY" },
-                        { value: "QUARTERLY", label: "QUARTERLY" },
-                      ]}
-                      className="h-8 text-xs"
-                    />
+                          }))
+                        }
+                        options={[
+                          { value: "WEEKLY", label: "Weekly" },
+                          { value: "MONTHLY", label: "Monthly" },
+                          { value: "QUARTERLY", label: "Quarterly" },
+                        ]}
+                        className="h-8 text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

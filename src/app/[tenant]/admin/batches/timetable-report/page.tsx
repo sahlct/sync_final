@@ -3,12 +3,13 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, RotateCcw, XCircle } from "lucide-react";
 import { apiRequest, buildQueryString } from "@/lib/api-client";
 import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { getTodayDateStringInTz } from "@/lib/timezone";
@@ -120,40 +121,72 @@ export default function TimetableReportPage() {
     },
     {
       key: "actions",
-      header: "Mark Status",
+      header: "Update Status",
       className: "text-right",
-      render: (r) => (
-        <div className="flex justify-end gap-1.5">
-          {r.session_status !== "COMPLETED" && (
-            <button
+      render: (r) => {
+        const isUpdating =
+          toggleMutation.isPending &&
+          toggleMutation.variables?.schedule_id === r.id;
+
+        if (r.session_status === "PENDING") {
+          return (
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={isUpdating}
+                onClick={() =>
+                  toggleMutation.mutate({
+                    schedule_id: r.id,
+                    session_status: "COMPLETED",
+                  })
+                }
+                className="h-8 cursor-pointer bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isUpdating}
+                onClick={() =>
+                  toggleMutation.mutate({
+                    schedule_id: r.id,
+                    session_status: "CANCELLED",
+                  })
+                }
+                className="h-8 cursor-pointer border-rose-500/30 px-2.5 text-xs font-medium text-rose-600 hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400"
+              >
+                <XCircle className="h-3.5 w-3.5" /> Cancel
+              </Button>
+            </div>
+          );
+        }
+
+        return (
+          <div className="flex justify-end">
+            <Button
               type="button"
-              onClick={() =>
-                toggleMutation.mutate({
-                  schedule_id: r.id,
-                  session_status: "COMPLETED",
-                })
-              }
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/12 px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" /> Complete
-            </button>
-          )}
-          {r.session_status !== "PENDING" && (
-            <button
-              type="button"
+              size="sm"
+              variant="outline"
+              disabled={isUpdating}
               onClick={() =>
                 toggleMutation.mutate({
                   schedule_id: r.id,
                   session_status: "PENDING",
                 })
               }
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+              className="h-8 cursor-pointer px-3 text-xs font-medium"
             >
-              <Clock className="h-3.5 w-3.5" /> Pending
-            </button>
-          )}
-        </div>
-      ),
+              <RotateCcw className="h-3.5 w-3.5" />
+              {r.session_status === "CANCELLED"
+                ? "Restore Pending"
+                : "Revert to Pending"}
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 

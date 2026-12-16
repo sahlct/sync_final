@@ -37,6 +37,18 @@ interface CoachRow {
   salary_mode: "HOUR" | "DAY" | "MONTHLY" | "PER_CLASS";
   salary_amount: string;
   status: number;
+  user?: {
+    user_roles: Array<{
+      role: { id: string; name: string; slug: string };
+    }>;
+  };
+}
+
+interface CoachRoleOption {
+  id: string;
+  name: string;
+  is_system: boolean;
+  role_permissions: Array<{ permission_id: string }>;
 }
 
 const EMPTY_COACH = {
@@ -55,6 +67,7 @@ const EMPTY_COACH = {
   specialisations: [] as string[],
   salary_mode: "PER_CLASS" as "HOUR" | "DAY" | "MONTHLY" | "PER_CLASS",
   salary_amount: "0",
+  role_id: "",
   status: 1,
 };
 
@@ -75,6 +88,16 @@ export default function CoachesPage() {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [viewTarget, setViewTarget] = useState<CoachRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CoachRow | null>(null);
+
+  const { data: coachRolesRes } = useQuery({
+    queryKey: ["admin", tenant, "coach-role-options"],
+    queryFn: () =>
+      apiRequest<CoachRoleOption[]>(
+        `/api/tenant/${tenant}/admin/roles?portal_type=COACH&status=1&limit=100`
+      ),
+  });
+
+  const coachRoleOptions = coachRolesRes?.data ?? [];
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", tenant, "coaches", { page, limit, search }],
@@ -150,7 +173,17 @@ export default function CoachesPage() {
             </div>
           )}
           <div>
-            <p className="font-semibold">{r.coach_name}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-semibold">{r.coach_name}</p>
+              {(r.user?.user_roles ?? []).map((ur) => (
+                <span
+                  key={ur.role.id}
+                  className="rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-300"
+                >
+                  {ur.role.name}
+                </span>
+              ))}
+            </div>
             <p className="text-xs text-muted-foreground">{r.email}</p>
           </div>
         </div>
@@ -228,6 +261,7 @@ export default function CoachesPage() {
                 specialisations: r.specialisations ?? [],
                 salary_mode: r.salary_mode,
                 salary_amount: String(r.salary_amount),
+                role_id: r.user?.user_roles?.[0]?.role?.id ?? "",
                 status: r.status,
               });
               setModalOpen(true);
@@ -274,7 +308,12 @@ export default function CoachesPage() {
               setModalMode("create");
               setEditingId(null);
               setPhotoFile(null);
-              setForm(EMPTY_COACH);
+              const defaultCoachRole =
+                coachRoleOptions.find((r) => r.is_system) ?? coachRoleOptions[0];
+              setForm({
+                ...EMPTY_COACH,
+                role_id: defaultCoachRole?.id ?? "",
+              });
               setModalOpen(true);
             }}
           >
@@ -407,6 +446,34 @@ export default function CoachesPage() {
                 onChange={(e) =>
                   setForm((f) => ({ ...f, salary_amount: e.target.value }))
                 }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Coach Role (RBAC Permissions)</Label>
+              <AppSelect
+                value={form.role_id}
+                onValueChange={(val) => setForm((f) => ({ ...f, role_id: val }))}
+                options={[
+                  ...(coachRoleOptions.length === 0
+                    ? [{ value: "", label: "Default Coach Role" }]
+                    : coachRoleOptions.map((r) => ({
+                        value: r.id,
+                        label: `${r.name} (${r.role_permissions.length} perms)`,
+                      }))),
+                ]}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <AppSelect
+                value={String(form.status)}
+                onValueChange={(val) =>
+                  setForm((f) => ({ ...f, status: Number(val) }))
+                }
+                options={[
+                  { value: "1", label: "Active" },
+                  { value: "0", label: "Inactive" },
+                ]}
               />
             </div>
           </div>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit, Eye, Plus, Trash2 } from "lucide-react";
+import { Edit, Eye, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 import { apiRequest, apiSubmitWithFile, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -34,6 +34,18 @@ interface ParentRow {
     relationship: string;
     student: { id: string; std_name: string; email: string };
   }>;
+  user?: {
+    user_roles: Array<{
+      role: { id: string; name: string; slug: string };
+    }>;
+  };
+}
+
+interface ParentRoleOption {
+  id: string;
+  name: string;
+  is_system: boolean;
+  role_permissions: Array<{ permission_id: string }>;
 }
 
 const EMPTY_PARENT = {
@@ -47,6 +59,7 @@ const EMPTY_PARENT = {
   address: "",
   children_ids: [] as string[],
   relationship: "Parent",
+  role_id: "",
   status: 1,
 };
 
@@ -63,14 +76,36 @@ export default function ParentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_PARENT);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [studentSearch, setStudentSearch] = useState("");
+  const [selectedStudentCache, setSelectedStudentCache] = useState<
+    Record<string, { id: string; std_name: string; email: string }>
+  >({});
   const [deleteTarget, setDeleteTarget] = useState<ParentRow | null>(null);
 
-  const { data: studentsRes } = useQuery({
-    queryKey: ["admin", tenant, "parents-students-opt"],
+  const { data: parentRolesRes } = useQuery({
+    queryKey: ["admin", tenant, "parent-role-options"],
     queryFn: () =>
-      apiRequest<Array<{ id: string; std_name: string; email: string }>>(
-        `/api/tenant/${tenant}/admin/students?limit=200`
+      apiRequest<ParentRoleOption[]>(
+        `/api/tenant/${tenant}/admin/roles?portal_type=PARENT&status=1&limit=100`
       ),
+  });
+  const parentRoleOptions = parentRolesRes?.data ?? [];
+
+  const { data: studentsRes, isFetching: studentsLoading } = useQuery({
+    queryKey: ["admin", tenant, "parents-students-opt", studentSearch],
+    enabled: modalOpen,
+    queryFn: () => {
+      const qs = buildQueryString({
+        limit: 10,
+        sortBy: "std_name",
+        sortDir: "asc",
+        search: studentSearch,
+        status: 1,
+      });
+      return apiRequest<Array<{ id: string; std_name: string; email: string }>>(
+        `/api/tenant/${tenant}/admin/students${qs}`
+      );
+    },
   });
 
   const { data, isLoading } = useQuery({
@@ -198,6 +233,15 @@ export default function ParentsPage() {
               setModalMode("edit");
               setEditingId(r.id);
               setPhotoFile(null);
+              setStudentSearch("");
+              const linkedCache: Record<
+                string,
+                { id: string; std_name: string; email: string }
+              > = {};
+              for (const link of r.children_links) {
+                linkedCache[link.student.id] = link.student;
+              }
+              setSelectedStudentCache(linkedCache);
               setForm({
                 name: r.name,
                 photo: r.photo ?? "",
@@ -209,6 +253,7 @@ export default function ParentsPage() {
                 address: r.address ?? "",
                 children_ids: r.children_links.map((c) => c.student.id),
                 relationship: r.children_links[0]?.relationship ?? "Parent",
+                role_id: r.user?.user_roles?.[0]?.role?.id ?? "",
                 status: r.status,
               });
               setModalOpen(true);
@@ -255,7 +300,14 @@ export default function ParentsPage() {
               setModalMode("create");
               setEditingId(null);
               setPhotoFile(null);
-              setForm(EMPTY_PARENT);
+              setStudentSearch("");
+              setSelectedStudentCache({});
+              const defaultParentRole =
+                parentRoleOptions.find((r) => r.is_system) ?? parentRoleOptions[0];
+              setForm({
+                ...EMPTY_PARENT,
+                role_id: defaultParentRole?.id ?? "",
+              });
               setModalOpen(true);
             }}
           >
@@ -368,36 +420,136 @@ export default function ParentsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
               />
             </div>
+            {parentRoleOptions.length > 1 && (
+              <div className="space-y-1.5">
+                <Label>Parent Role</Label>
+                <AppSelect
+                  value={form.role_id}
+                  onValueChange={(val) =>
+                    setForm((f) => ({ ...f, role_id: val }))
+                  }
+                  options={parentRoleOptions.map((r) => ({
+                    value: r.id,
+                    label: `${r.name} (${r.role_permissions.length} perms)`,
+                  }))}
+                />
+              </div>
+            )}
           </div>
 
-          <div className="space-y-2">
-            <Label className="block">
-              Children Connection (Select Students)
-            </Label>
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="block">
+                Children Connection (Select Students)
+              </Label>
+              <span className="text-[11px] text-muted-foreground">
+                {studentSearch.trim()
+                  ? "Showing top 10 matching students (by name)"
+                  : "Showing first 10 students sorted by name"}
+              </span>
+            </div>
+
+            {form.children_ids.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {form.children_ids.map((id) => {
+                  const st =
+                    selectedStudentCache[id] ??
+                    studentsRes?.data?.find((item) => item.id === id);
+                  return (
+                    <span
+                      key={id}
+                      className="inline-flex items-center gap-1 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300"
+                    >
+                      {st ? `${st.std_name}` : id}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            children_ids: f.children_ids.filter((cid) => cid !== id),
+                          }))
+                        }
+                        className="cursor-pointer rounded-full p-0.5 hover:bg-indigo-500/20"
+                        aria-label="Remove student"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Search students by name or email..."
+                className="h-9 pl-8 pr-8 text-xs"
+              />
+              {studentSearch && (
+                <button
+                  type="button"
+                  onClick={() => setStudentSearch("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
+                  aria-label="Clear student search"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
             <div className="grid max-h-48 gap-2 overflow-y-auto rounded-xl border border-input bg-background p-3 sm:grid-cols-2">
-              {(studentsRes?.data ?? []).map((st) => {
-                const checked = form.children_ids.includes(st.id);
-                return (
-                  <label
-                    key={st.id}
-                    className="flex cursor-pointer items-center gap-2 text-xs"
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={() =>
-                        setForm((f) => ({
-                          ...f,
-                          children_ids: checked
-                            ? f.children_ids.filter((id) => id !== st.id)
-                            : [...f.children_ids, st.id],
-                        }))
-                      }
-                    />
-                    <span className="font-medium">{st.std_name}</span>
-                    <span className="text-muted-foreground">({st.email})</span>
-                  </label>
-                );
-              })}
+              {studentsLoading && !(studentsRes?.data?.length) ? (
+                <div className="col-span-full flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading students...
+                </div>
+              ) : (studentsRes?.data ?? []).length === 0 ? (
+                <p className="col-span-full py-3 text-center text-xs text-muted-foreground">
+                  {studentSearch.trim()
+                    ? `No students matched "${studentSearch.trim()}".`
+                    : "No active students found."}
+                </p>
+              ) : (
+                (studentsRes?.data ?? []).map((st) => {
+                  const checked = form.children_ids.includes(st.id);
+                  return (
+                    <label
+                      key={st.id}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-xs transition-colors ${
+                        checked
+                          ? "border-indigo-500/50 bg-indigo-500/8"
+                          : "border-transparent hover:bg-muted/60"
+                      }`}
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() => {
+                          setSelectedStudentCache((prev) => ({
+                            ...prev,
+                            [st.id]: st,
+                          }));
+                          setForm((f) => ({
+                            ...f,
+                            children_ids: checked
+                              ? f.children_ids.filter((id) => id !== st.id)
+                              : [...f.children_ids, st.id],
+                          }));
+                        }}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">
+                          {st.std_name}
+                        </p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {st.email}
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

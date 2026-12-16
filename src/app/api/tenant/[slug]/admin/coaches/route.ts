@@ -29,6 +29,7 @@ const coachSchema = z.object({
   specialisations: z.array(z.string()).default([]),
   salary_mode: z.enum(["HOUR", "DAY", "MONTHLY", "PER_CLASS"]).default("PER_CLASS"),
   salary_amount: z.coerce.number().min(0).default(0),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).default(1),
 });
 
@@ -71,6 +72,16 @@ export async function GET(
         orderBy: { created_at: "desc" },
         include: {
           _count: { select: { batch_coaches: true, class_schedules: true } },
+          user: {
+            select: {
+              user_roles: {
+                where: { status: 1, role: { portal_type: "COACH", status: 1 } },
+                include: {
+                  role: { select: { id: true, name: true, slug: true } },
+                },
+              },
+            },
+          },
         },
       }),
     ]);
@@ -125,6 +136,7 @@ export async function POST(
         avatar: resolvedPhoto,
         password: d.password,
         portalType: "COACH",
+        roleId: d.role_id || undefined,
         actorId: ctx.user.id,
       });
 

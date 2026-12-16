@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
+import { Edit, Eye, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
+import { apiRequest, buildQueryString } from "@/lib/api-client";
 import { useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FormModal } from "@/components/ui/FormModal";
 import { DeleteConfirmModal } from "@/components/ui/DeleteConfirmModal";
+import { PortalGuard } from "@/components/ui/PortalGuard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -39,28 +41,20 @@ interface RoleRow {
   _count: { user_roles: number };
 }
 
-interface TenantUserRow {
-  id: string;
-  full_name: string;
-  email: string;
-  user_roles: Array<{
-    role: { id: string; name: string; portal_type: PortalType };
-  }>;
-}
-
 export default function RolesAndPermissionsPage() {
   const { tenant } = useParams<{ tenant: string }>();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"roles" | "users">("roles");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [search, setSearch] = useState("");
+  const [portalFilter, setPortalFilter] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [templateRoleId, setTemplateRoleId] = useState("");
   const [form, setForm] = useState({
     name: "",
     portal_type: "ADMIN" as "ADMIN" | "COACH" | "STUDENT" | "PARENT",
@@ -70,9 +64,6 @@ export default function RolesAndPermissionsPage() {
   });
   const [deleteTarget, setDeleteTarget] = useState<RoleRow | null>(null);
 
-  const [userAssignTarget, setUserAssignTarget] = useState<TenantUserRow | null>(null);
-  const [selectedUserRoleIds, setSelectedUserRoleIds] = useState<string[]>([]);
-
   const { data: permsRes } = useQuery({
     queryKey: ["admin", tenant, "permissions-catalog"],
     queryFn: () =>
@@ -80,19 +71,23 @@ export default function RolesAndPermissionsPage() {
   });
 
   const { data: rolesRes, isLoading } = useQuery({
-    queryKey: ["admin", tenant, "roles", { page, limit, search }],
-    queryFn: () =>
-      apiRequest<RoleRow[]>(
-        `/api/tenant/${tenant}/admin/roles?page=${page}&limit=${limit}&search=${encodeURIComponent(
-          search
-        )}`
-      ),
+    queryKey: ["admin", tenant, "roles", { page, limit, search, portalFilter }],
+    queryFn: () => {
+      const qs = buildQueryString({
+        page,
+        limit,
+        search,
+        portal_type: portalFilter,
+      });
+      return apiRequest<RoleRow[]>(`/api/tenant/${tenant}/admin/roles${qs}`);
+    },
   });
 
-  const { data: usersRes } = useQuery({
-    queryKey: ["admin", tenant, "user-roles"],
+  const { data: allRolesOptRes } = useQuery({
+    queryKey: ["admin", tenant, "roles-all-options"],
+    enabled: modalOpen && modalMode === "create",
     queryFn: () =>
-      apiRequest<TenantUserRow[]>(`/api/tenant/${tenant}/admin/user-roles`),
+      apiRequest<RoleRow[]>(`/api/tenant/${tenant}/admin/roles?limit=100`),
   });
 
   const saveRoleMutation = useMutation({
@@ -109,9 +104,16 @@ export default function RolesAndPermissionsPage() {
       });
     },
     onSuccess: async (res) => {
-      toast({ title: "RBAC role saved", description: res.message, variant: "success" });
+      toast({
+        title: "RBAC role saved",
+        description: res.message,
+        variant: "success",
+      });
       setModalOpen(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "roles"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", tenant, "roles-all-options"],
+      });
     },
     onError: (err) => {
       toast({
@@ -129,34 +131,14 @@ export default function RolesAndPermissionsPage() {
       toast({ title: "Role deleted", variant: "success" });
       setDeleteTarget(null);
       await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "roles"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", tenant, "roles-all-options"],
+      });
     },
     onError: (err) => {
       toast({
         title: "Delete blocked",
         description: err instanceof Error ? err.message : "Error deleting role",
-        variant: "error",
-      });
-    },
-  });
-
-  const assignUserRolesMutation = useMutation({
-    mutationFn: () =>
-      apiRequest(`/api/tenant/${tenant}/admin/user-roles`, {
-        method: "POST",
-        body: JSON.stringify({
-          user_id: userAssignTarget!.id,
-          role_ids: selectedUserRoleIds,
-        }),
-      }),
-    onSuccess: async (res) => {
-      toast({ title: "User roles updated", description: res.message, variant: "success" });
-      setUserAssignTarget(null);
-      await queryClient.invalidateQueries({ queryKey: ["admin", tenant, "user-roles"] });
-    },
-    onError: (err) => {
-      toast({
-        title: "Failed",
-        description: err instanceof Error ? err.message : "Could not update user roles",
         variant: "error",
       });
     },
@@ -173,14 +155,31 @@ export default function RolesAndPermissionsPage() {
     return acc;
   }, {});
 
+  const copySourceRoles = (allRolesOptRes?.data ?? []).filter(
+    (r) => r.portal_type === form.portal_type
+  );
+
   const roleColumns: DataTableColumn<RoleRow>[] = [
     {
       key: "name",
       header: "Role Name",
       render: (r) => (
         <div>
-          <p className="font-semibold">{r.name}</p>
-          <p className="text-xs text-muted-foreground">{r.description || r.slug}</p>
+          <div className="flex items-center gap-2">
+            <p className="font-semibold text-foreground">{r.name}</p>
+            <span
+              className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                r.is_system
+                  ? "bg-muted text-muted-foreground"
+                  : "bg-indigo-500/12 text-indigo-600 dark:text-indigo-300"
+              }`}
+            >
+              {r.is_system ? "Default" : "Custom"}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {r.description || r.slug}
+          </p>
         </div>
       ),
     },
@@ -209,21 +208,34 @@ export default function RolesAndPermissionsPage() {
       className: "text-right",
       render: (r) => (
         <div className="flex justify-end gap-1">
+          <Link
+            href={`/${tenant}/admin/roles/${r.id}`}
+            className="cursor-pointer rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-500/10"
+            title="View Role Details & Assigned Users"
+          >
+            <Eye className="h-4 w-4" />
+          </Link>
           <button
             type="button"
             onClick={() => {
               setModalMode("edit");
               setEditingId(r.id);
+              setTemplateRoleId("");
               setForm({
                 name: r.name,
-                portal_type: r.portal_type as "ADMIN" | "COACH" | "STUDENT" | "PARENT",
+                portal_type: r.portal_type as
+                  | "ADMIN"
+                  | "COACH"
+                  | "STUDENT"
+                  | "PARENT",
                 description: r.description ?? "",
                 permission_ids: r.role_permissions.map((rp) => rp.permission_id),
                 status: r.status,
               });
               setModalOpen(true);
             }}
-            className="rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            className="cursor-pointer rounded-lg p-1.5 text-indigo-600 hover:bg-indigo-500/10"
+            title="Edit Role & Permissions"
           >
             <Edit className="h-4 w-4" />
           </button>
@@ -231,7 +243,8 @@ export default function RolesAndPermissionsPage() {
             <button
               type="button"
               onClick={() => setDeleteTarget(r)}
-              className="rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+              className="cursor-pointer rounded-lg p-1.5 text-rose-600 hover:bg-rose-500/10"
+              title="Delete Custom Role"
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -242,39 +255,22 @@ export default function RolesAndPermissionsPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Dynamic RBAC — Roles & Permissions"
-        description="Create custom roles under Admin, Coach, Student, or Parent portals and dynamically manage module permissions & multi-role user access."
-        actions={
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setTab("roles")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                tab === "roles"
-                  ? "bg-indigo-600 text-white"
-                  : "border border-border bg-card"
-              }`}
+    <PortalGuard allowedPortals={["ADMIN"]} requiredPermission="admin.roles.view">
+      <div className="space-y-6">
+        <PageHeader
+          title="Dynamic RBAC — Roles & Permissions"
+          description="Create multiple custom roles under Admin, Coach (e.g. Super Coach, Sub Coach), Student, or Parent portals and configure granular permissions."
+          actions={
+            <Link
+              href={`/${tenant}/admin/roles/users`}
+              className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold text-foreground shadow-xs transition-colors hover:bg-muted"
             >
-              <ShieldCheck className="h-4 w-4" /> Roles &amp; Matrix
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("users")}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold ${
-                tab === "users"
-                  ? "bg-indigo-600 text-white"
-                  : "border border-border bg-card"
-              }`}
-            >
-              <Users className="h-4 w-4" /> Assign Multi-Role Users
-            </button>
-          </div>
-        }
-      />
+              <Users className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              Admin Users
+            </Link>
+          }
+        />
 
-      {tab === "roles" ? (
         <DataTable
           columns={roleColumns}
           data={rolesRes?.data ?? []}
@@ -285,25 +281,45 @@ export default function RolesAndPermissionsPage() {
             setSearch(val);
             setPage(1);
           }}
+          filters={
+            <AppSelect
+              value={portalFilter}
+              onValueChange={(val) => {
+                setPortalFilter(val);
+                setPage(1);
+              }}
+              options={[
+                { value: "", label: "All Portal Modules" },
+                { value: "ADMIN", label: "Admin Roles" },
+                { value: "COACH", label: "Coach Roles" },
+                { value: "STUDENT", label: "Student Roles" },
+                { value: "PARENT", label: "Parent Roles" },
+              ]}
+              className="w-48"
+            />
+          }
           actions={
-            <button
+            <Button
               type="button"
               onClick={() => {
                 setModalMode("create");
                 setEditingId(null);
+                setTemplateRoleId("");
+                const defaultPortal =
+                  (portalFilter as "ADMIN" | "COACH" | "STUDENT" | "PARENT") ||
+                  "COACH";
                 setForm({
                   name: "",
-                  portal_type: "ADMIN",
+                  portal_type: defaultPortal,
                   description: "",
                   permission_ids: [],
                   status: 1,
                 });
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
             >
               <Plus className="h-4 w-4" /> Create Custom Role
-            </button>
+            </Button>
           }
           page={page}
           limit={limit}
@@ -315,208 +331,222 @@ export default function RolesAndPermissionsPage() {
             setPage(1);
           }}
         />
-      ) : (
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="space-y-3">
-            {(usersRes?.data ?? []).map((u) => (
-              <div
-                key={u.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center"
-              >
-                <div>
-                  <p className="text-sm font-bold">{u.full_name}</p>
-                  <p className="text-xs text-muted-foreground">{u.email}</p>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {u.user_roles.map((ur, i) => (
-                      <span
-                        key={i}
-                        className="rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300"
-                      >
-                        {ur.role.name} ({ur.role.portal_type})
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserAssignTarget(u);
-                    setSelectedUserRoleIds(u.user_roles.map((ur) => ur.role.id));
-                  }}
-                  className="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold hover:bg-muted"
-                >
-                  Manage Assigned Roles
-                </button>
+
+        {/* Role + Permission Matrix Modal */}
+        <FormModal
+          open={modalOpen}
+          onClose={() => setModalOpen(false)}
+          mode={modalMode}
+          title={modalMode === "create" ? "Create Custom Role" : "Edit Role & Permissions"}
+          size="xl"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveRoleMutation.mutate();
+          }}
+          isSubmitting={saveRoleMutation.isPending}
+        >
+          <div className="space-y-5">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label>Role Name *</Label>
+                <Input
+                  required
+                  value={form.name}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, name: e.target.value }))
+                  }
+                  placeholder="e.g. Super Coach, Sub Coach, Fee Manager"
+                />
               </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Role + Permission Matrix Modal */}
-      <FormModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        mode={modalMode}
-        title={modalMode === "create" ? "Create Role" : "Edit Role Permissions"}
-        size="xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveRoleMutation.mutate();
-        }}
-        isSubmitting={saveRoleMutation.isPending}
-      >
-        <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Role Name *</Label>
-              <Input
-                required
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="e.g. Fee Manager, Head Coach"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Portal Scope *</Label>
-              <AppSelect
-                disabled={modalMode === "edit"}
-                value={form.portal_type}
-                onValueChange={(val) =>
-                  setForm((f) => ({
-                    ...f,
-                    portal_type: val as
-                      | "ADMIN"
-                      | "COACH"
-                      | "STUDENT"
-                      | "PARENT",
-                    permission_ids: [],
-                  }))
-                }
-                options={[
-                  { value: "ADMIN", label: "ADMIN" },
-                  { value: "COACH", label: "COACH" },
-                  { value: "STUDENT", label: "STUDENT" },
-                  { value: "PARENT", label: "PARENT" },
-                ]}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-bold uppercase text-muted-foreground">
-                Module Permissions Matrix ({form.portal_type})
-              </p>
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                onClick={() =>
-                  setForm((f) => ({
-                    ...f,
-                    permission_ids:
-                      f.permission_ids.length === scopedPermissions.length
-                        ? []
-                        : scopedPermissions.map((p) => p.id),
-                  }))
-                }
-                className="h-auto p-0 text-xs font-semibold"
-              >
-                Toggle All
-              </Button>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {Object.entries(groupedPermissions).map(([modName, perms]) => (
-                <div
-                  key={modName}
-                  className="rounded-xl border border-border bg-background p-3"
-                >
-                  <p className="mb-2 text-xs font-bold">{modName}</p>
-                  <div className="flex flex-wrap gap-2">
-                    {perms.map((p) => {
-                      const checked = form.permission_ids.includes(p.id);
-                      return (
-                        <label
-                          key={p.id}
-                          className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs capitalize ${
-                            checked
-                              ? "border-indigo-600 bg-indigo-500/10 font-semibold text-indigo-600 dark:text-indigo-300"
-                              : "border-border"
-                          }`}
-                        >
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={() =>
-                              setForm((f) => ({
-                                ...f,
-                                permission_ids: checked
-                                  ? f.permission_ids.filter((id) => id !== p.id)
-                                  : [...f.permission_ids, p.id],
-                              }))
-                            }
-                          />
-                          {p.action}
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </FormModal>
-
-      {/* Assign Multiple Roles to User Modal */}
-      <FormModal
-        open={!!userAssignTarget}
-        onClose={() => setUserAssignTarget(null)}
-        mode="edit"
-        title={`Assign Roles: ${userAssignTarget?.full_name ?? ""}`}
-        onSubmit={(e) => {
-          e.preventDefault();
-          assignUserRolesMutation.mutate();
-        }}
-        isSubmitting={assignUserRolesMutation.isPending}
-      >
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Users assigned multiple portal roles will be prompted to choose which portal to enter after login.
-          </p>
-          {(rolesRes?.data ?? []).map((r) => {
-            const checked = selectedUserRoleIds.includes(r.id);
-            return (
-              <label
-                key={r.id}
-                className="flex cursor-pointer items-center justify-between rounded-xl border border-border bg-background p-3 text-xs"
-              >
-                <span className="flex items-center gap-2 font-semibold">
-                  <Checkbox
-                    checked={checked}
-                    onCheckedChange={() =>
-                      setSelectedUserRoleIds((prev) =>
-                        checked ? prev.filter((id) => id !== r.id) : [...prev, r.id]
-                      )
-                    }
+              <div className="space-y-1.5">
+                <Label>Portal Module Scope *</Label>
+                <AppSelect
+                  disabled={modalMode === "edit"}
+                  value={form.portal_type}
+                  onValueChange={(val) => {
+                    setTemplateRoleId("");
+                    setForm((f) => ({
+                      ...f,
+                      portal_type: val as
+                        | "ADMIN"
+                        | "COACH"
+                        | "STUDENT"
+                        | "PARENT",
+                      permission_ids: [],
+                    }));
+                  }}
+                  options={[
+                    { value: "ADMIN", label: "Admin Portal" },
+                    { value: "COACH", label: "Coach Portal" },
+                    { value: "STUDENT", label: "Student Portal" },
+                    { value: "PARENT", label: "Parent Portal" },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Status</Label>
+                <AppSelect
+                  value={String(form.status)}
+                  onValueChange={(val) =>
+                    setForm((f) => ({ ...f, status: Number(val) }))
+                  }
+                  options={[
+                    { value: "1", label: "Active" },
+                    { value: "0", label: "Inactive" },
+                  ]}
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Description</Label>
+                <Input
+                  value={form.description}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, description: e.target.value }))
+                  }
+                  placeholder="Brief summary of responsibilities and portal access"
+                />
+              </div>
+              {modalMode === "create" && (
+                <div className="space-y-1.5">
+                  <Label>Copy Permissions From</Label>
+                  <AppSelect
+                    value={templateRoleId}
+                    onValueChange={(val) => {
+                      setTemplateRoleId(val);
+                      const source = copySourceRoles.find((r) => r.id === val);
+                      if (source) {
+                        setForm((f) => ({
+                          ...f,
+                          permission_ids: source.role_permissions.map(
+                            (rp) => rp.permission_id
+                          ),
+                        }));
+                      }
+                    }}
+                    options={[
+                      { value: "", label: "Start Empty" },
+                      ...copySourceRoles.map((r) => ({
+                        value: r.id,
+                        label: `${r.name} (${r.role_permissions.length} perms)`,
+                      })),
+                    ]}
                   />
-                  {r.name}
-                </span>
-                <StatusBadge value={r.portal_type} />
-              </label>
-            );
-          })}
-        </div>
-      </FormModal>
+                </div>
+              )}
+            </div>
 
-      <DeleteConfirmModal
-        open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => deleteTarget && deleteRoleMutation.mutate(deleteTarget.id)}
-        itemName={deleteTarget?.name}
-        isDeleting={deleteRoleMutation.isPending}
-      />
-    </div>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  <p className="text-xs font-bold uppercase text-muted-foreground">
+                    Module Permissions Matrix ({form.portal_type})
+                  </p>
+                  <span className="rounded-full bg-indigo-500/12 px-2 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    {form.permission_ids.length} / {scopedPermissions.length} selected
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      permission_ids:
+                        f.permission_ids.length === scopedPermissions.length
+                          ? []
+                          : scopedPermissions.map((p) => p.id),
+                    }))
+                  }
+                  className="h-auto cursor-pointer p-0 text-xs font-semibold"
+                >
+                  {form.permission_ids.length === scopedPermissions.length
+                    ? "Clear All"
+                    : "Select All"}
+                </Button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {Object.entries(groupedPermissions).map(([modName, perms]) => {
+                  const modPermIds = perms.map((p) => p.id);
+                  const allSelected = modPermIds.every((id) =>
+                    form.permission_ids.includes(id)
+                  );
+                  return (
+                    <div
+                      key={modName}
+                      className="rounded-xl border border-border bg-background p-3"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold">{modName}</p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              permission_ids: allSelected
+                                ? f.permission_ids.filter(
+                                    (id) => !modPermIds.includes(id)
+                                  )
+                                : Array.from(
+                                    new Set([...f.permission_ids, ...modPermIds])
+                                  ),
+                            }))
+                          }
+                          className="cursor-pointer text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                        >
+                          {allSelected ? "Clear" : "Select all"}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {perms.map((p) => {
+                          const checked = form.permission_ids.includes(p.id);
+                          return (
+                            <label
+                              key={p.id}
+                              className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs capitalize ${
+                                checked
+                                  ? "border-indigo-600 bg-indigo-500/10 font-semibold text-indigo-600 dark:text-indigo-300"
+                                  : "border-border"
+                              }`}
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={() =>
+                                  setForm((f) => ({
+                                    ...f,
+                                    permission_ids: checked
+                                      ? f.permission_ids.filter(
+                                          (id) => id !== p.id
+                                        )
+                                      : [...f.permission_ids, p.id],
+                                  }))
+                                }
+                              />
+                              {p.action}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </FormModal>
+
+        <DeleteConfirmModal
+          open={!!deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() =>
+            deleteTarget && deleteRoleMutation.mutate(deleteTarget.id)
+          }
+          itemName={deleteTarget?.name}
+          isDeleting={deleteRoleMutation.isPending}
+        />
+      </div>
+    </PortalGuard>
   );
 }

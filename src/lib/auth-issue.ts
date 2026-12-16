@@ -64,10 +64,19 @@ export async function issueSessionResponse(params: {
   const ctx = await resolveAuthContext(fakeReq);
   const sidebar = ctx ? await getDynamicSidebarForContext(ctx) : [];
 
-  const redirectTo =
+  const firstSidebarRoute =
+    sidebar.find((n) => n.route_path)?.route_path ??
+    sidebar.flatMap((n) => n.children ?? []).find((c) => c.route_path)?.route_path ??
+    null;
+  const defaultDashboard =
     role.portal_type === "SUPERADMIN"
       ? "/superadmin/dashboard"
       : `/${tenant?.slug}/${role.portal_type.toLowerCase()}/dashboard`;
+  const hasDashboardPerm =
+    role.portal_type === "SUPERADMIN" ||
+    (ctx?.permissions.includes(`${role.portal_type.toLowerCase()}.dashboard.view`) ?? true);
+  const redirectTo =
+    !hasDashboardPerm && firstSidebarRoute ? firstSidebarRoute : defaultDashboard;
 
   const response = NextResponse.json({
     success: true,

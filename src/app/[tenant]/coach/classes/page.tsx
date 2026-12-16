@@ -9,6 +9,7 @@ import { useAuth, useToast } from "@/components/providers/AppProviders";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Button } from "@/components/ui/button";
 import { formatTenantDateOnly } from "@/lib/timezone";
 
 interface CoachScheduleRow {
@@ -98,15 +99,17 @@ export default function CoachClassesPage() {
       className: "text-right",
       render: (r) =>
         r.session_status !== "COMPLETED" ? (
-          <button
+          <Button
             type="button"
+            size="sm"
+            disabled={completeMutation.isPending && completeMutation.variables === r.id}
             onClick={() => completeMutation.mutate(r.id)}
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+            className="h-8 cursor-pointer bg-emerald-600 px-3 text-xs font-semibold text-white hover:bg-emerald-700"
           >
             <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
-          </button>
+          </Button>
         ) : (
-          <span className="text-xs text-muted-foreground">Completed</span>
+          <span className="text-xs font-medium text-muted-foreground">Completed</span>
         ),
     },
   ];

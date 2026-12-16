@@ -93,8 +93,16 @@ export async function PATCH(
         },
       });
 
-      // Automatically accrue coach payment when marked COMPLETED
-      if (session_status === "COMPLETED" && schedule.coach) {
+      if (session_status !== "COMPLETED") {
+        await tx.coachPayment.deleteMany({
+          where: {
+            class_schedule_id: schedule.id,
+            tenant_id: tenantId,
+            payment_status: "PENDING",
+            paid_amount: { lte: 0 },
+          },
+        });
+      } else if (schedule.coach) {
         const existingPay = await tx.coachPayment.findFirst({
           where: { class_schedule_id: schedule.id, tenant_id: tenantId },
         });
@@ -134,7 +142,9 @@ export async function PATCH(
       return next;
     });
 
-    return ok(updated, `Class marked as ${session_status}`);
+    const readable =
+      session_status.charAt(0) + session_status.slice(1).toLowerCase();
+    return ok(updated, `Class marked as ${readable}`);
   } catch (err) {
     return handleApiError(err);
   }

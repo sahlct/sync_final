@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, ok } from "@/lib/api-response";
 import { handleApiError, requireAuth } from "@/lib/rbac";
 import {
+  AUTO_GENERATED_SCHEDULE_NOTE,
   generateScheduleSessionsFromPatterns,
   parsePatternTimes,
 } from "@/lib/schedule-generator";
@@ -151,6 +152,7 @@ export async function POST(
               end_time: slot.end_time,
               duration: slot.duration,
               session_status: "PENDING",
+              notes: AUTO_GENERATED_SCHEDULE_NOTE,
               status: 1,
               created_by: ctx.user.id,
               updated_by: ctx.user.id,

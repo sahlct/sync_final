@@ -7,6 +7,7 @@ import {
   parseRequestWithFile,
   uploadPendingFileToCloudinary,
 } from "@/lib/request-upload";
+import { syncPortalRoleForUserTx } from "@/lib/tenant-user-helper";
 
 const updateCoachSchema = z.object({
   coach_name: z.string().min(2).optional(),
@@ -24,6 +25,7 @@ const updateCoachSchema = z.object({
   specialisations: z.array(z.string()).optional(),
   salary_mode: z.enum(["HOUR", "DAY", "MONTHLY", "PER_CLASS"]).optional(),
   salary_amount: z.coerce.number().min(0).optional(),
+  role_id: z.string().optional().nullable(),
   status: z.coerce.number().int().min(0).max(1).optional(),
 });
 
@@ -117,6 +119,17 @@ export async function PUT(
           updated_by: ctx.user.id,
         },
       });
+
+      if (d.role_id) {
+        await syncPortalRoleForUserTx({
+          tx,
+          tenantId: ctx.tenant!.id,
+          userId: existing.user_id,
+          portalType: "COACH",
+          roleId: d.role_id,
+          actorId: ctx.user.id,
+        });
+      }
 
       return tx.coach.update({
         where: { id },

@@ -25,7 +25,16 @@ export async function GET(
     const ctx = await requireAuth(req, {
       tenantSlug: slug,
       allowedPortals: ["ADMIN"],
-      requiredPermission: "admin.roles.view",
+      requiredPermission: [
+        "admin.roles.view",
+        "admin.coaches.view",
+        "admin.coaches.create",
+        "admin.coaches.edit",
+        "admin.students.create",
+        "admin.students.edit",
+        "admin.parents.create",
+        "admin.parents.edit",
+      ],
     });
     const { searchParams } = new URL(req.url);
     const { page, limit, skip, search, status } = parseTableQuery(searchParams);
@@ -84,16 +93,42 @@ export async function POST(
     if (!parsed.success) return fail("Validation error", 422, parsed.error.flatten());
 
     const d = parsed.data;
-    const roleSlug = `${d.portal_type.toLowerCase()}-${d.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "")}`;
+    const trimmedName = d.name.trim();
+    const duplicateName = await prisma.role.findFirst({
+      where: {
+        tenant_id: ctx.tenant!.id,
+        portal_type: d.portal_type,
+        name: { equals: trimmedName, mode: "insensitive" },
+      },
+    });
+    if (duplicateName) {
+      return fail(
+        `A role named "${trimmedName}" already exists under the ${d.portal_type} portal`,
+        409
+      );
+    }
+
+    const baseSlug =
+      `${d.portal_type.toLowerCase()}-${trimmedName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "")}` || `${d.portal_type.toLowerCase()}-role`;
+    let roleSlug = baseSlug;
+    let suffix = 2;
+    while (
+      await prisma.role.findFirst({
+        where: { tenant_id: ctx.tenant!.id, slug: roleSlug },
+        select: { id: true },
+      })
+    ) {
+      roleSlug = `${baseSlug}-${suffix++}`;
+    }
 
     const created = await prisma.$transaction(async (tx) => {
       const role = await tx.role.create({
         data: {
           tenant_id: ctx.tenant!.id,
-          name: d.name.trim(),
+          name: trimmedName,
           slug: roleSlug,
           portal_type: d.portal_type,
           is_system: false,
@@ -104,15 +139,16 @@ export async function POST(
         },
       });
 
-      for (const pid of d.permission_ids) {
-        await tx.rolePermission.create({
-          data: {
+      if (d.permission_ids.length > 0) {
+        await tx.rolePermission.createMany({
+          data: d.permission_ids.map((pid) => ({
             role_id: role.id,
             permission_id: pid,
             status: 1,
             created_by: ctx.user.id,
             updated_by: ctx.user.id,
-          },
+          })),
+          skipDuplicates: true,
         });
       }
 

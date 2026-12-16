@@ -36,6 +36,18 @@ interface StudentRow {
   enrollments: Array<{
     batch: { id: string; batch_name: string; course: { course_name: string } };
   }>;
+  user?: {
+    user_roles: Array<{
+      role: { id: string; name: string; slug: string };
+    }>;
+  };
+}
+
+interface StudentRoleOption {
+  id: string;
+  name: string;
+  is_system: boolean;
+  role_permissions: Array<{ permission_id: string }>;
 }
 
 const EMPTY_STUDENT = {
@@ -50,6 +62,7 @@ const EMPTY_STUDENT = {
   city: "",
   state: "",
   country: "",
+  role_id: "",
   status: 1,
 };
 
@@ -68,6 +81,15 @@ export default function StudentsPage() {
   const [form, setForm] = useState(EMPTY_STUDENT);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudentRow | null>(null);
+
+  const { data: studentRolesRes } = useQuery({
+    queryKey: ["admin", tenant, "student-role-options"],
+    queryFn: () =>
+      apiRequest<StudentRoleOption[]>(
+        `/api/tenant/${tenant}/admin/roles?portal_type=STUDENT&status=1&limit=100`
+      ),
+  });
+  const studentRoleOptions = studentRolesRes?.data ?? [];
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin", tenant, "students", { page, limit, search, statusFilter }],
@@ -139,7 +161,17 @@ export default function StudentsPage() {
             </div>
           )}
           <div>
-            <p className="font-semibold">{r.std_name}</p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="font-semibold">{r.std_name}</p>
+              {(r.user?.user_roles ?? []).map((ur) => (
+                <span
+                  key={ur.role.id}
+                  className="rounded-md bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-300"
+                >
+                  {ur.role.name}
+                </span>
+              ))}
+            </div>
             <p className="text-xs text-muted-foreground">{r.email}</p>
           </div>
         </div>
@@ -215,6 +247,7 @@ export default function StudentsPage() {
                 city: r.city ?? "",
                 state: r.state ?? "",
                 country: r.country ?? "",
+                role_id: r.user?.user_roles?.[0]?.role?.id ?? "",
                 status: r.status,
               });
               setModalOpen(true);
@@ -276,7 +309,12 @@ export default function StudentsPage() {
               setModalMode("create");
               setEditingId(null);
               setPhotoFile(null);
-              setForm(EMPTY_STUDENT);
+              const defaultStudentRole =
+                studentRoleOptions.find((r) => r.is_system) ?? studentRoleOptions[0];
+              setForm({
+                ...EMPTY_STUDENT,
+                role_id: defaultStudentRole?.id ?? "",
+              });
               setModalOpen(true);
             }}
           >
@@ -396,6 +434,21 @@ export default function StudentsPage() {
                 }))
               }
             />
+            {studentRoleOptions.length > 1 && (
+              <div className="space-y-1.5">
+                <Label>Student Role</Label>
+                <AppSelect
+                  value={form.role_id}
+                  onValueChange={(val) =>
+                    setForm((f) => ({ ...f, role_id: val }))
+                  }
+                  options={studentRoleOptions.map((r) => ({
+                    value: r.id,
+                    label: `${r.name} (${r.role_permissions.length} perms)`,
+                  }))}
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>Status</Label>
               <AppSelect

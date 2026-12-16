@@ -18,6 +18,7 @@ interface DeleteConfirmModalProps {
   title?: string;
   itemName?: string;
   description?: string;
+  confirmLabel?: string;
   isDeleting?: boolean;
 }
 
@@ -28,6 +29,7 @@ export function DeleteConfirmModal({
   title = "Confirm Delete",
   itemName,
   description,
+  confirmLabel = "Delete",
   isDeleting = false,
 }: DeleteConfirmModalProps) {
   return (
@@ -72,7 +74,7 @@ export function DeleteConfirmModal({
             disabled={isDeleting}
           >
             {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
-            Delete
+            {confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
